@@ -138,13 +138,16 @@ public struct ImageOptimizer: Sendable {
             if !applicable.isEmpty, referencePNG == nil {
                 log.log("reference decode failed for \(input.lastPathComponent); lossy path skipped")
             }
+            // Smallest valid result so far; an encoder that can't beat it at max compression is skipped.
+            var bestBytes = found.map(\.bytes).min() ?? originalBytes
             for adapter in applicable {
                 guard let referencePNG else { break }
-                if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: ctx, input: input) {
+                if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: ctx, input: input, bestBytes: bestBytes) {
                     do {
                         if c.bytes < originalBytes {
                             try validator.validate(original: p, output: c.url)
                             found.append(c)
+                            bestBytes = min(bestBytes, c.bytes)
                         } else {
                             try? FileManager.default.removeItem(at: c.url)
                         }
@@ -220,13 +223,39 @@ public struct ImageOptimizer: Sendable {
     /// `input` is the encoder source; `referencePNG` is the pre-decoded reference used for scoring.
     private func binarySearch(
         adapter: EncoderAdapter, referencePNG: URL, target: Double,
-        settings: OptimizeSettings, tmpDir: URL, ctx: EncodeContext, input: URL
+        settings: OptimizeSettings, tmpDir: URL, ctx: EncodeContext, input: URL, bestBytes: Int
     ) async throws -> Candidate? {
         guard let range = adapter.qualityRange else { return nil }
-        var lo = range.lowerBound
+
+        // Probe maximum compression (lowest quality) first. Higher quality only ever produces a
+        // LARGER file, so if even this floor cannot beat the current best, this encoder is hopeless.
+        let lowTmp = tmpDir.appendingPathComponent("\(adapter.id.rawValue)-floor-\(UUID().uuidString).\(adapter.outputFormat.defaultExtension)")
+        do {
+            try await adapter.encode(input: input, quality: range.lowerBound, output: lowTmp, context: ctx)
+        } catch {
+            log.log("lossy \(adapter.id.rawValue) floor encode failed: \(error)")
+            try? FileManager.default.removeItem(at: lowTmp)
+            return nil
+        }
+        let lowBytes = try fileSize(lowTmp)
+        if lowBytes >= bestBytes {
+            log.log("lossy \(adapter.id.rawValue) pruned: floor \(lowBytes) >= best \(bestBytes)")
+            try? FileManager.default.removeItem(at: lowTmp)
+            return nil
+        }
+        let lowScore = try await metric.score(referencePNG: referencePNG, distorted: lowTmp, scratchDir: tmpDir)
+        log.log("lossy \(adapter.id.rawValue) q=\(range.lowerBound) score=\(String(format: "%.2f", lowScore)) bytes=\(lowBytes)")
+        if lowScore >= target - settings.tolerance {
+            // Max compression already meets the target -> nothing smaller is possible.
+            return Candidate(id: adapter.id, url: lowTmp, bytes: lowBytes, score: lowScore, outputFormat: adapter.outputFormat)
+        }
+        // Floor fails the target; search higher quality. Discard the floor candidate.
+        try? FileManager.default.removeItem(at: lowTmp)
+
+        var lo = range.lowerBound + 1
         var hi = range.upperBound
         var best: Candidate?
-        var iterations = 0
+        var iterations = 1   // floor probe counts as one
 
         while lo <= hi, iterations < settings.maxIterations {
             iterations += 1

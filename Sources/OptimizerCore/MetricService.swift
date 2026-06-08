@@ -36,12 +36,12 @@ public struct MetricService: Sendable {
     /// deleting a directory on every binary-search iteration.
     public func score(referencePNG: URL, distorted: URL, scratchDir: URL? = nil) async throws -> Double {
         let binary = try context.engines.require("ssimulacra2_rs")
-        let distPNG: URL
-        if let scratchDir {
-            distPNG = scratchDir.appendingPathComponent("dist-\(UUID().uuidString).png")
-        } else {
-            distPNG = FileManager.default.temporaryDirectory.appendingPathComponent("dist-\(UUID().uuidString).png")
-        }
+
+        // Both sides must be decoded by the SAME pipeline (ImageIO -> sRGB PNG); the reference is
+        // pre-decoded that way, so the distorted side is too. Passing a JPEG straight to
+        // ssimulacra2_rs would use its own decoder and skew the score (decoder mismatch).
+        let dir = scratchDir ?? FileManager.default.temporaryDirectory
+        let distPNG = dir.appendingPathComponent("dist-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: distPNG) }
         try decoder.decodeToSRGBPNG(distorted, output: distPNG)
 

@@ -26,7 +26,9 @@ final class WatchManager {
     private(set) var lastActivity: String?
 
     private var monitors: [String: FolderMonitor] = [:]
-    private var seen: [String: Set<String>] = [:]      // folder path -> file keys already handled
+    private var resolvedFolder: [String: String] = [:]  // folder path -> symlink-resolved path
+    private var seen: Set<String> = []                  // file keys already handled (incl. our outputs)
+    private var pendingPaths: [String: Set<String>] = [:]
     private var debounceTasks: [String: Task<Void, Never>] = [:]
     private let optimizer = AppEngines.makeOptimizer()
 
@@ -57,7 +59,10 @@ final class WatchManager {
     func removeFolder(_ folder: WatchedFolder) {
         monitors[folder.path]?.stop()
         monitors[folder.path] = nil
-        seen[folder.path] = nil
+        debounceTasks[folder.path]?.cancel()
+        debounceTasks[folder.path] = nil
+        pendingPaths[folder.path] = nil
+        resolvedFolder[folder.path] = nil
         folders.removeAll { $0 == folder }
         persist()
     }
@@ -74,51 +79,72 @@ final class WatchManager {
     private func stopAll() {
         monitors.values.forEach { $0.stop() }
         monitors.removeAll()
-        debounceTasks.values.forEach { $0.cancel() }   // pending scans must not wake into a cleared baseline
+        debounceTasks.values.forEach { $0.cancel() }
         debounceTasks.removeAll()
+        pendingPaths.removeAll()
+        resolvedFolder.removeAll()
         seen.removeAll()
     }
 
     private func startMonitoring(_ folder: WatchedFolder) {
         guard monitors[folder.path] == nil else { return }
-        // Baseline: existing files are considered already handled, so only new ones get optimized.
-        seen[folder.path] = Set(imageFiles(in: folder.url).map(fileKey))
-        let path = folder.path
-        let monitor = FolderMonitor(url: folder.url) {
-            Task { @MainActor [weak self] in self?.scheduleScan(path) }
+        let folderPath = folder.path
+        resolvedFolder[folderPath] = folder.url.resolvingSymlinksInPath().path
+        // FSEvents (since-now) reports only changes after start, so existing files are never touched
+        // and there is no baseline directory scan.
+        let monitor = FolderMonitor(url: folder.url) { paths in
+            Task { @MainActor [weak self] in self?.enqueue(paths, folderPath: folderPath) }
         }
         monitor.start()
-        monitors[folder.path] = monitor
+        monitors[folderPath] = monitor
     }
 
-    private func scheduleScan(_ folderPath: String) {
+    private func enqueue(_ paths: [String], folderPath: String) {
+        guard let resolved = resolvedFolder[folderPath] else { return }
+        for path in paths {
+            // Direct children only (FSEvents reports the subtree); match the resolved parent dir.
+            let url = URL(fileURLWithPath: path)
+            guard url.resolvingSymlinksInPath().deletingLastPathComponent().path == resolved else { continue }
+            guard AppEngines.isSupported(url),
+                  !url.deletingPathExtension().lastPathComponent.hasSuffix(".min") else { continue }
+            pendingPaths[folderPath, default: []].insert(path)
+        }
+        guard pendingPaths[folderPath]?.isEmpty == false else { return }
+        scheduleProcess(folderPath)
+    }
+
+    private func scheduleProcess(_ folderPath: String) {
         guard debounceTasks[folderPath] == nil else { return }
         debounceTasks[folderPath] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))   // coalesce bursts, let copies finish
             self?.debounceTasks[folderPath] = nil
             if Task.isCancelled { return }
-            await self?.scan(folderPath)
+            await self?.processPending(folderPath)
         }
     }
 
-    private func scan(_ folderPath: String) async {
-        let dir = URL(fileURLWithPath: folderPath)
-        for url in imageFiles(in: dir) {
+    private func processPending(_ folderPath: String) async {
+        let paths = pendingPaths[folderPath] ?? []
+        pendingPaths[folderPath] = []
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            let vals = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+            guard vals?.isSymbolicLink != true, vals?.isRegularFile == true else { continue }
             let key = fileKey(url)
-            if seen[folderPath]?.contains(key) == true { continue }
+            if seen.contains(key) { continue }
             // Only touch files that have stopped changing, so a half-written copy is never optimized.
             guard await isStable(url) else { continue }   // not marked seen -> retried on next event
-            seen[folderPath, default: []].insert(key)
-            await optimizeWatched(url, folderPath: folderPath)
+            seen.insert(key)
+            await optimizeWatched(url)
         }
     }
 
-    private func optimizeWatched(_ url: URL, folderPath: String) async {
+    private func optimizeWatched(_ url: URL) async {
         let settings = currentOptimizeSettings()
         do {
             let outcome = try await optimizer.optimize(input: url, destination: .overwrite, settings: settings)
             // Record the post-optimize key too, so our own in-place write does not re-trigger processing.
-            seen[folderPath, default: []].insert(fileKey(url))
+            seen.insert(fileKey(url))
             if outcome.didImprove {
                 let saved = Int((outcome.savings * 100).rounded())
                 lastActivity = "\(url.lastPathComponent) −\(saved)%"
@@ -131,20 +157,6 @@ final class WatchManager {
     }
 
     // MARK: - Helpers
-
-    private func imageFiles(in dir: URL) -> [URL] {
-        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])) ?? []
-        return urls.filter { url in
-            // Real files only (never follow a symlink that could point outside the folder), supported
-            // format, and not one of our own ".min" outputs.
-            let vals = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
-            guard vals?.isSymbolicLink != true, vals?.isRegularFile == true else { return false }
-            return AppEngines.isSupported(url) && !url.deletingPathExtension().lastPathComponent.hasSuffix(".min")
-        }
-    }
 
     /// True if the file's size and mtime are unchanged across a short interval (i.e. not mid-write).
     private func isStable(_ url: URL) async -> Bool {
