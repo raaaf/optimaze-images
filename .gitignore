@@ -1,0 +1,15 @@
+# Build artifacts
+.build/
+DerivedData/
+
+# Generated Xcode project (from project.yml via xcodegen)
+*.xcodeproj
+
+# Engine binaries (recreate with scripts/fetch-binaries.sh)
+Engines/bin/
+Engines/lib/
+Engines/.crates.toml
+Engines/.crates2.json
+
+# macOS
+.DS_Store

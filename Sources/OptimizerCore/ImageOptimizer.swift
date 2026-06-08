@@ -1,0 +1,264 @@
+import Foundation
+
+public enum OptimizeMode: String, Sendable {
+    /// Keep the input format; pick the best encoder for that format.
+    case safe
+    /// Allow switching to the smallest format (AVIF/JXL/WebP) at the same perceptual quality.
+    case maximal
+}
+
+public struct OptimizeSettings: Sendable {
+    /// Target SSIMULACRA2 score for the lossy path. `nil` = lossless only.
+    public var targetScore: Double?
+    /// Acceptance band around the target so the search does not oscillate at the boundary.
+    public var tolerance: Double
+    /// Hard cap on encode+score iterations per lossy encoder.
+    public var maxIterations: Int
+    /// Safe (keep format) or maximal (allow format change).
+    public var mode: OptimizeMode
+    /// Strip non-essential metadata (keeps ICC).
+    public var stripMetadata: Bool
+
+    public init(targetScore: Double? = nil, tolerance: Double = 1.0, maxIterations: Int = 6, mode: OptimizeMode = .safe, stripMetadata: Bool = false) {
+        self.targetScore = targetScore
+        self.tolerance = tolerance
+        self.maxIterations = maxIterations
+        self.mode = mode
+        self.stripMetadata = stripMetadata
+    }
+
+    public static let lossless = OptimizeSettings(targetScore: nil)
+}
+
+public struct OptimizeOutcome: Sendable {
+    public let input: URL
+    public let outputURL: URL?
+    public let originalBytes: Int
+    public let optimizedBytes: Int
+    public let usedEncoder: EncoderID?
+    public let score: Double?
+    public let didImprove: Bool
+    public let probe: ImageProbeResult
+
+    public var savings: Double {
+        guard originalBytes > 0 else { return 0 }
+        return 1.0 - Double(optimizedBytes) / Double(originalBytes)
+    }
+}
+
+public enum OptimizerError: Error, Sendable, CustomStringConvertible {
+    case unsupportedFormat(ImageFormat)
+    public var description: String {
+        switch self {
+        case .unsupportedFormat(let f): "No encoder available for \(f.rawValue)."
+        }
+    }
+}
+
+/// The core: probe -> build per-format candidates (lossless + lossy) -> for each lossy encoder run
+/// a perceptual binary search to the smallest quality that still meets the target score -> pick the
+/// smallest valid file -> never-worsen check -> validate -> write safely.
+public struct ImageOptimizer: Sendable {
+    let context: EncodeContext
+    let probe: ImageProbe
+    let validator: Validator
+    let writer: OutputWriter
+    let metric: MetricService
+    let log: JobLogging
+
+    public init(
+        context: EncodeContext,
+        probe: ImageProbe = ImageProbe(),
+        validator: Validator = Validator(),
+        writer: OutputWriter = OutputWriter(),
+        log: JobLogging = NullJobLog()
+    ) {
+        self.context = context
+        self.probe = probe
+        self.validator = validator
+        self.writer = writer
+        self.metric = MetricService(context: context)
+        self.log = log
+    }
+
+    private struct Candidate {
+        let id: EncoderID
+        let url: URL
+        let bytes: Int
+        let score: Double?
+        let outputFormat: ImageFormat
+    }
+
+    public func optimize(
+        input: URL,
+        destination: OutputDestination,
+        settings: OptimizeSettings = .lossless
+    ) async throws -> OptimizeOutcome {
+        let p = try probe.probe(input)
+        let originalBytes = try fileSize(input)
+        let ctx = context.with(stripMetadata: settings.stripMetadata)
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let (lossless, lossy) = candidates(for: p, settings: settings)
+        var found: [Candidate] = []
+
+        // Lossless candidates (no score needed; they are pixel-identical).
+        for adapter in lossless where adapter.canEncode(from: p.format, hasAlpha: p.hasAlpha) {
+            let tmp = tmpDir.appendingPathComponent("\(adapter.id.rawValue)-\(UUID().uuidString).\(adapter.outputFormat.defaultExtension)")
+            do {
+                try await adapter.encode(input: input, quality: nil, output: tmp, context: ctx)
+                let bytes = try fileSize(tmp)
+                log.log("lossless \(adapter.id.rawValue) bytes=\(bytes) (orig \(originalBytes))")
+                if bytes > 0, bytes < originalBytes {
+                    try validator.validate(original: p, output: tmp)
+                    found.append(Candidate(id: adapter.id, url: tmp, bytes: bytes, score: nil, outputFormat: adapter.outputFormat))
+                } else {
+                    try? FileManager.default.removeItem(at: tmp)
+                }
+            } catch {
+                log.log("lossless \(adapter.id.rawValue) failed/invalid: \(error)")
+                try? FileManager.default.removeItem(at: tmp)
+            }
+        }
+
+        // Lossy candidates via perceptual binary search.
+        if let target = settings.targetScore {
+            let applicable = lossy.filter { $0.canEncode(from: p.format, hasAlpha: p.hasAlpha) }
+            // Decode the reference once; it is constant across every iteration and encoder.
+            let referencePNG = applicable.isEmpty ? nil : try? metric.decodeReference(input, into: tmpDir)
+            for adapter in applicable {
+                guard let referencePNG else { break }
+                if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: ctx, input: input) {
+                    do {
+                        if c.bytes < originalBytes {
+                            try validator.validate(original: p, output: c.url)
+                            found.append(c)
+                        } else {
+                            try? FileManager.default.removeItem(at: c.url)
+                        }
+                    } catch {
+                        log.log("lossy \(c.id.rawValue) invalid: \(error)")
+                        try? FileManager.default.removeItem(at: c.url)
+                    }
+                }
+            }
+        }
+
+        guard let winner = found.min(by: { $0.bytes < $1.bytes }) else {
+            return OptimizeOutcome(
+                input: input, outputURL: nil,
+                originalBytes: originalBytes, optimizedBytes: originalBytes,
+                usedEncoder: nil, score: nil, didImprove: false, probe: p
+            )
+        }
+
+        let outputExtension = winner.outputFormat == p.format
+            ? (input.pathExtension.isEmpty ? p.format.defaultExtension : input.pathExtension)
+            : winner.outputFormat.defaultExtension
+        let finalURL = try writer.write(
+            optimizedTemp: winner.url, original: input,
+            outputExtension: outputExtension, destination: destination
+        )
+        log.log("WINNER \(winner.id.rawValue) bytes=\(winner.bytes) score=\(winner.score.map { "\($0)" } ?? "lossless") -> \(finalURL.lastPathComponent)")
+
+        return OptimizeOutcome(
+            input: input, outputURL: finalURL,
+            originalBytes: originalBytes, optimizedBytes: winner.bytes,
+            usedEncoder: winner.id, score: winner.score, didImprove: true, probe: p
+        )
+    }
+
+    /// Smallest quality whose score still meets `target`. Returns the kept best candidate file.
+    /// `input` is the encoder source; `referencePNG` is the pre-decoded reference used for scoring.
+    private func binarySearch(
+        adapter: EncoderAdapter, referencePNG: URL, target: Double,
+        settings: OptimizeSettings, tmpDir: URL, ctx: EncodeContext, input: URL
+    ) async throws -> Candidate? {
+        guard let range = adapter.qualityRange else { return nil }
+        var lo = range.lowerBound
+        var hi = range.upperBound
+        var best: Candidate?
+        var iterations = 0
+
+        while lo <= hi, iterations < settings.maxIterations {
+            iterations += 1
+            let mid = (lo + hi) / 2
+            let tmp = tmpDir.appendingPathComponent("\(adapter.id.rawValue)-q\(mid)-\(UUID().uuidString).\(adapter.outputFormat.defaultExtension)")
+
+            let encoded: Bool
+            do {
+                try await adapter.encode(input: input, quality: mid, output: tmp, context: ctx)
+                encoded = true
+            } catch {
+                // Encode failure is not "too aggressive"; narrowing the search would skip valid
+                // qualities. Stop this encoder and keep whatever it produced so far.
+                log.log("lossy \(adapter.id.rawValue) q=\(mid) encode failed: \(error)")
+                try? FileManager.default.removeItem(at: tmp)
+                encoded = false
+            }
+            if !encoded { break }
+
+            let score = try await metric.score(referencePNG: referencePNG, distorted: tmp)
+            let bytes = try fileSize(tmp)
+            log.log("lossy \(adapter.id.rawValue) q=\(mid) score=\(String(format: "%.2f", score)) bytes=\(bytes)")
+
+            if score >= target - settings.tolerance {
+                // Acceptable: a lower quality (smaller file) might still pass; keep this, go lower.
+                if let prev = best { try? FileManager.default.removeItem(at: prev.url) }
+                best = Candidate(id: adapter.id, url: tmp, bytes: bytes, score: score, outputFormat: adapter.outputFormat)
+                hi = mid - 1
+            } else {
+                try? FileManager.default.removeItem(at: tmp)
+                lo = mid + 1
+            }
+        }
+        return best
+    }
+
+    /// Per-format candidate encoders. Lossy is skipped for inputs that need special handling
+    /// (animated, CMYK, >8-bit) where the metric path is unsafe.
+    private func candidates(for p: ImageProbeResult, settings: OptimizeSettings)
+        -> (lossless: [EncoderAdapter], lossy: [EncoderAdapter])
+    {
+        let allowLossy = settings.targetScore != nil && !p.needsSpecialHandling
+        let cross = (allowLossy && settings.mode == .maximal) ? crossFormat(for: p) : []
+
+        switch p.format {
+        case .jpeg:
+            let lossy = allowLossy
+                ? [MozjpegAdapter(keepFullChroma: p.imageClass == .graphic)] + cross
+                : []
+            return ([JpegtranAdapter()], lossy)
+        case .png:
+            // pngquant preserves alpha; skip it only for >8-bit / animated where palette is unsafe.
+            let lossy = allowLossy ? [PngquantAdapter()] + cross : []
+            return ([OxipngAdapter()], lossy)
+        case .gif:
+            // GIF stays GIF (lossless). Animated-GIF cross-format would need gif2webp; deferred.
+            return ([GifsicleAdapter()], [])
+        default:
+            return ([], [])
+        }
+    }
+
+    /// Cross-format lossy candidates for maximal mode. Kept to the 2 strongest per image class so
+    /// the encoder competition stays bounded (each runs its own binary search).
+    private func crossFormat(for p: ImageProbeResult) -> [EncoderAdapter] {
+        let graphic = p.imageClass == .graphic
+        if graphic {
+            // Synthetic content: WebP and 4:4:4 AVIF compress flat regions and edges well.
+            return [WebpAdapter(), AvifAdapter(keepFullChroma: true)]
+        } else {
+            // Photos: AVIF (libaom tune=iq) and JXL lead.
+            return [AvifAdapter(), JxlAdapter()]
+        }
+    }
+
+    private func fileSize(_ url: URL) throws -> Int {
+        try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+    }
+}

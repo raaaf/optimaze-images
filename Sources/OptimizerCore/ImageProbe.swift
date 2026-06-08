@@ -1,0 +1,161 @@
+import Foundation
+import ImageIO
+import CoreGraphics
+
+public enum ColorModel: String, Sendable {
+    case rgb, gray, cmyk, indexed, lab, unknown
+}
+
+public enum ImageClass: String, Sendable {
+    /// Continuous-tone content (photos): many colors, soft gradients.
+    case photo
+    /// Synthetic content (logos, screenshots, UI): few colors, hard edges.
+    case graphic
+    case unknown
+}
+
+public struct ImageProbeResult: Sendable {
+    public let format: ImageFormat
+    public let width: Int
+    public let height: Int
+    /// True when the file has an alpha channel (may still be fully opaque).
+    public let hasAlpha: Bool
+    /// True when the alpha channel actually carries transparency (some pixel < fully opaque).
+    /// Dropping a present-but-opaque alpha channel is lossless and allowed; dropping real
+    /// transparency is damage.
+    public let hasTransparency: Bool
+    public let bitDepth: Int
+    public let colorModel: ColorModel
+    public let frameCount: Int
+    public let isAnimated: Bool
+    public let imageClass: ImageClass
+
+    /// True for inputs the lossy/metric path must not touch as-is (need conversion or lossless-only).
+    public var needsSpecialHandling: Bool {
+        isAnimated || colorModel == .cmyk || bitDepth > 8
+    }
+}
+
+public enum ImageProbeError: Error, Sendable, CustomStringConvertible {
+    case unreadable(URL)
+    case unknownFormat(URL)
+    public var description: String {
+        switch self {
+        case .unreadable(let u): "Cannot read image: \(u.lastPathComponent)"
+        case .unknownFormat(let u): "Unknown image format: \(u.lastPathComponent)"
+        }
+    }
+}
+
+/// Inspects an image via ImageIO. This is the single source of truth for image properties;
+/// the optimizer and metric service read from the probe result, never re-read the file.
+public struct ImageProbe: Sendable {
+    public init() {}
+
+    public func probe(_ url: URL) throws -> ImageProbeResult {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw ImageProbeError.unreadable(url)
+        }
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { throw ImageProbeError.unreadable(url) }
+
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        let format = Self.detectFormat(source: source, url: url)
+
+        let width = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let bitDepth = props[kCGImagePropertyDepth] as? Int ?? 8
+        let hasAlpha = props[kCGImagePropertyHasAlpha] as? Bool ?? false
+        let colorModel = Self.colorModel(props[kCGImagePropertyColorModel] as? String)
+
+        let animatableFormats: Set<ImageFormat> = [.gif, .png, .webp]
+        let isAnimated = count > 1 && animatableFormats.contains(format)
+
+        let scan = Self.scan(source: source)
+
+        return ImageProbeResult(
+            format: format,
+            width: width,
+            height: height,
+            hasAlpha: hasAlpha,
+            hasTransparency: hasAlpha && scan.hasTransparency,
+            bitDepth: bitDepth,
+            colorModel: colorModel,
+            frameCount: count,
+            isAnimated: isAnimated,
+            imageClass: scan.imageClass
+        )
+    }
+
+    private static func detectFormat(source: CGImageSource, url: URL) -> ImageFormat {
+        if let uti = CGImageSourceGetType(source) as String? {
+            switch uti {
+            case "public.jpeg": return .jpeg
+            case "public.png": return .png
+            case "org.webmproject.webp", "public.webp": return .webp
+            case "public.avif", "public.avis": return .avif
+            case "public.jpeg-xl": return .jxl
+            case "com.compuserve.gif": return .gif
+            case "public.svg-image": return .svg
+            case "public.heic", "public.heif": return .heic
+            case "public.tiff": return .tiff
+            default: break
+            }
+        }
+        return ImageFormat.from(url: url) ?? .png
+    }
+
+    private static func colorModel(_ raw: String?) -> ColorModel {
+        // ImageIO reports these as plain strings: "RGB", "Gray", "CMYK", "Lab", "Indexed".
+        switch raw {
+        case "RGB": .rgb
+        case "Gray": .gray
+        case "CMYK": .cmyk
+        case "Lab": .lab
+        case "Indexed": .indexed
+        default: .unknown
+        }
+    }
+
+    /// One thumbnail pixel pass that yields both the photo/graphic class (distinct-color count)
+    /// and whether the alpha channel actually carries transparency.
+    /// Uses `last` (non-premultiplied) alpha so real alpha values are read, not premultiplied ones.
+    private static func scan(source: CGImageSource) -> (imageClass: ImageClass, hasTransparency: Bool) {
+        let options: [CFString: Any] = [
+            kCGImageSourceThumbnailMaxPixelSize: 64,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return (.unknown, false)
+        }
+        let w = thumb.width, h = thumb.height
+        guard w > 0, h > 0 else { return (.unknown, false) }
+
+        let bytesPerRow = w * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * h)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        // CGContext supports premultiplied (not straight) alpha; the alpha byte itself is intact,
+        // which is all we need to detect transparency.
+        guard let ctx = CGContext(
+            data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return (.unknown, false) }
+        ctx.draw(thumb, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        var colors = Set<UInt32>()
+        var hasTransparency = false
+        var i = 0
+        let sampleCount = w * h
+        while i < pixels.count {
+            let rgba = UInt32(pixels[i]) << 24 | UInt32(pixels[i + 1]) << 16
+                | UInt32(pixels[i + 2]) << 8 | UInt32(pixels[i + 3])
+            colors.insert(rgba)
+            if pixels[i + 3] < 250 { hasTransparency = true }
+            i += 4
+        }
+        let uniqueRatio = Double(colors.count) / Double(max(sampleCount, 1))
+        // Few distinct colors (flat regions, limited palette) => graphic.
+        let imageClass: ImageClass = (colors.count <= 256 || uniqueRatio < 0.20) ? .graphic : .photo
+        return (imageClass, hasTransparency)
+    }
+}

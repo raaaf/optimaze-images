@@ -1,0 +1,40 @@
+name: OptimazeImages
+options:
+  bundleIdPrefix: de.rafaelalex
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+
+packages:
+  OptimizerCore:
+    path: .
+
+targets:
+  OptimazeImages:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: App
+      - path: Engines/bin
+        buildPhase: resources
+        type: folder
+      - path: Engines/lib
+        buildPhase: resources
+        type: folder
+    dependencies:
+      - package: OptimizerCore
+        product: OptimizerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.rafaelalex.OptimazeImages
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        CODE_SIGN_ENTITLEMENTS: App/OptimazeImages.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: YES
+        ENABLE_HARDENED_RUNTIME: NO
+        SWIFT_VERSION: "6.0"
