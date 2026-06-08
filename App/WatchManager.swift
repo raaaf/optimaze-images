@@ -26,8 +26,8 @@ final class WatchManager {
     private(set) var lastActivity: String?
 
     private var monitors: [String: FolderMonitor] = [:]
-    private var seen: [String: Set<String>] = [:]      // folder path -> {"name|mtime"}
-    private var pendingScan: Set<String> = []
+    private var seen: [String: Set<String>] = [:]      // folder path -> file keys already handled
+    private var debounceTasks: [String: Task<Void, Never>] = [:]
     private let optimizer = AppEngines.makeOptimizer()
 
     private enum Keys {
@@ -74,37 +74,40 @@ final class WatchManager {
     private func stopAll() {
         monitors.values.forEach { $0.stop() }
         monitors.removeAll()
+        debounceTasks.values.forEach { $0.cancel() }   // pending scans must not wake into a cleared baseline
+        debounceTasks.removeAll()
         seen.removeAll()
     }
 
     private func startMonitoring(_ folder: WatchedFolder) {
         guard monitors[folder.path] == nil else { return }
         // Baseline: existing files are considered already handled, so only new ones get optimized.
-        seen[folder.path] = currentKeys(in: folder.url)
+        seen[folder.path] = Set(imageFiles(in: folder.url).map(fileKey))
         let path = folder.path
-        let monitor = FolderMonitor(url: folder.url) { [weak self] in
-            Task { @MainActor in self?.scheduleScan(path) }
+        let monitor = FolderMonitor(url: folder.url) {
+            Task { @MainActor [weak self] in self?.scheduleScan(path) }
         }
         monitor.start()
         monitors[folder.path] = monitor
     }
 
     private func scheduleScan(_ folderPath: String) {
-        guard !pendingScan.contains(folderPath) else { return }
-        pendingScan.insert(folderPath)
-        Task { @MainActor in
+        guard debounceTasks[folderPath] == nil else { return }
+        debounceTasks[folderPath] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))   // coalesce bursts, let copies finish
-            pendingScan.remove(folderPath)
-            await scan(folderPath)
+            self?.debounceTasks[folderPath] = nil
+            if Task.isCancelled { return }
+            await self?.scan(folderPath)
         }
     }
 
     private func scan(_ folderPath: String) async {
         let dir = URL(fileURLWithPath: folderPath)
-        let files = imageFiles(in: dir)
-        for url in files {
+        for url in imageFiles(in: dir) {
             let key = fileKey(url)
             if seen[folderPath]?.contains(key) == true { continue }
+            // Only touch files that have stopped changing, so a half-written copy is never optimized.
+            guard await isStable(url) else { continue }   // not marked seen -> retried on next event
             seen[folderPath, default: []].insert(key)
             await optimizeWatched(url, folderPath: folderPath)
         }
@@ -114,7 +117,7 @@ final class WatchManager {
         let settings = currentOptimizeSettings()
         do {
             let outcome = try await optimizer.optimize(input: url, destination: .overwrite, settings: settings)
-            // Record the post-optimize key too, so our own write does not re-trigger processing.
+            // Record the post-optimize key too, so our own in-place write does not re-trigger processing.
             seen[folderPath, default: []].insert(fileKey(url))
             if outcome.didImprove {
                 let saved = Int((outcome.savings * 100).rounded())
@@ -130,19 +133,36 @@ final class WatchManager {
     // MARK: - Helpers
 
     private func imageFiles(in dir: URL) -> [URL] {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey]
         let urls = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
-        // Skip our own suffix outputs (e.g. *.min.svg) to avoid reprocessing loops.
-        return urls.filter { AppEngines.isSupported($0) && !$0.deletingPathExtension().lastPathComponent.hasSuffix(".min") }
+            at: dir, includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])) ?? []
+        return urls.filter { url in
+            // Real files only (never follow a symlink that could point outside the folder), supported
+            // format, and not one of our own ".min" outputs.
+            let vals = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+            guard vals?.isSymbolicLink != true, vals?.isRegularFile == true else { return false }
+            return AppEngines.isSupported(url) && !url.deletingPathExtension().lastPathComponent.hasSuffix(".min")
+        }
     }
 
-    private func currentKeys(in dir: URL) -> Set<String> {
-        Set(imageFiles(in: dir).map(fileKey))
+    /// True if the file's size and mtime are unchanged across a short interval (i.e. not mid-write).
+    private func isStable(_ url: URL) async -> Bool {
+        func snapshot() -> (Int, Date)? {
+            guard let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                  let size = v.fileSize, let date = v.contentModificationDate else { return nil }
+            return (size, date)
+        }
+        guard let first = snapshot() else { return false }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard let second = snapshot() else { return false }
+        return first == second
     }
 
     private func fileKey(_ url: URL) -> String {
-        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?
-            .timeIntervalSince1970 ?? 0
-        return "\(url.lastPathComponent)|\(Int(mtime))"
+        let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let mtime = vals?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let size = vals?.fileSize ?? 0
+        return "\(url.lastPathComponent)|\(mtime)|\(size)"   // sub-second mtime + size, no collisions
     }
 }

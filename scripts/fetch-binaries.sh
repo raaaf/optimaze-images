@@ -15,6 +15,9 @@ BIN_DIR="$REPO_ROOT/Engines/bin"
 LIB_DIR="$REPO_ROOT/Engines/lib"
 mkdir -p "$BIN_DIR" "$LIB_DIR"
 
+# Resolve the Homebrew prefix once (avoid spawning `brew` per dylib).
+BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
+
 log() { printf '\033[1m[fetch-binaries]\033[0m %s\n' "$*"; }
 
 have() { [[ -x "$BIN_DIR/$1" && "${FORCE:-0}" != "1" ]]; }
@@ -52,7 +55,7 @@ bundle_dylibs() {
     [[ -f "$LIB_DIR/$base" && "${FORCE:-0}" != "1" ]] && continue
     # Resolve the dylib from common Homebrew lib locations.
     local found=""
-    for cand in "/opt/homebrew/lib/$base" "/opt/homebrew/opt/mozjpeg/lib/$base" "$(brew --prefix 2>/dev/null)/lib/$base"; do
+    for cand in "/opt/homebrew/lib/$base" "/opt/homebrew/opt/mozjpeg/lib/$base" "$BREW_PREFIX/lib/$base"; do
       [[ -f "$cand" ]] && { found="$cand"; break; }
     done
     if [[ -n "$found" ]]; then

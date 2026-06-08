@@ -19,7 +19,7 @@ struct SettingsView: View {
                     title: "Wie stark verkleinern?",
                     icon: "dial.medium"
                 ) {
-                    Picker("", selection: $qualityPreset) {
+                    Picker("Wie stark verkleinern?", selection: $qualityPreset) {
                         ForEach(QualityPreset.allCases) { p in Text(p.title).tag(p.rawValue) }
                     }
                     .pickerStyle(.segmented)
@@ -33,7 +33,7 @@ struct SettingsView: View {
                     title: "Was soll mit den Dateien passieren?",
                     icon: "tray.and.arrow.down"
                 ) {
-                    Picker("", selection: $outputMode) {
+                    Picker("Was soll passieren?", selection: $outputMode) {
                         ForEach(OutputMode.allCases) { m in Text(m.title).tag(m.rawValue) }
                     }
                     .pickerStyle(.radioGroup)
@@ -95,7 +95,9 @@ struct SettingsView: View {
                                 Spacer()
                                 Button(role: .destructive) { watch.removeFolder(folder) } label: {
                                     Image(systemName: "minus.circle")
-                                }.buttonStyle(.borderless)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Ordner \(folder.name) entfernen")
                             }
                         }
                     }

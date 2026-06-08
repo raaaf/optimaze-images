@@ -32,13 +32,17 @@ public struct MetricService: Sendable {
     }
 
     /// Scores an already-decoded sRGB reference PNG against `distorted` (decoded here).
-    public func score(referencePNG: URL, distorted: URL) async throws -> Double {
+    /// `scratchDir` is reused across calls (e.g. the optimizer's job temp dir) to avoid creating and
+    /// deleting a directory on every binary-search iteration.
+    public func score(referencePNG: URL, distorted: URL, scratchDir: URL? = nil) async throws -> Double {
         let binary = try context.engines.require("ssimulacra2_rs")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let distPNG = dir.appendingPathComponent("dist.png")
+        let distPNG: URL
+        if let scratchDir {
+            distPNG = scratchDir.appendingPathComponent("dist-\(UUID().uuidString).png")
+        } else {
+            distPNG = FileManager.default.temporaryDirectory.appendingPathComponent("dist-\(UUID().uuidString).png")
+        }
+        defer { try? FileManager.default.removeItem(at: distPNG) }
         try decoder.decodeToSRGBPNG(distorted, output: distPNG)
 
         let result = try await context.runner.run(

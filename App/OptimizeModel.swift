@@ -3,7 +3,7 @@ import Observation
 import OptimizerCore
 
 struct OptimizeJob: Identifiable {
-    enum Status { case waiting, running, done, optimal, failed }
+    enum Status { case waiting, running, done, optimal, failed, cancelled }
     let id = UUID()
     let name: String
     var status: Status
@@ -18,14 +18,26 @@ struct OptimizeJob: Identifiable {
         case .done: "checkmark.circle.fill"
         case .optimal: "equal.circle.fill"
         case .failed: "exclamationmark.triangle.fill"
+        case .cancelled: "minus.circle.fill"
         }
     }
     var statusColor: Color {
         switch status {
-        case .waiting, .running: .secondary
+        case .waiting, .running, .cancelled: .secondary
         case .done: .green
         case .optimal: .blue
         case .failed: .red
+        }
+    }
+    /// Spoken description for VoiceOver.
+    var statusDescription: String {
+        switch status {
+        case .waiting: "wartet"
+        case .running: "wird verarbeitet"
+        case .done: "fertig, \(detail)"
+        case .optimal: "schon optimal"
+        case .failed: "Fehler, \(detail)"
+        case .cancelled: "abgebrochen"
         }
     }
 }
@@ -110,11 +122,11 @@ final class OptimizeModel {
 
     private func runOne(url: URL, at index: Int, destination: OutputDestination, settings: OptimizeSettings) async {
         // Skip the gate entirely if already cancelled, so no slot is held while suspended.
-        if Task.isCancelled { jobs[index].status = .failed; jobs[index].detail = "abgebrochen"; finishOne(); return }
+        if Task.isCancelled { jobs[index].status = .cancelled; jobs[index].detail = "abgebrochen"; finishOne(); return }
         await gate.acquire()
         defer { Task { await gate.release() } }
 
-        if Task.isCancelled { jobs[index].status = .failed; jobs[index].detail = "abgebrochen"; finishOne(); return }
+        if Task.isCancelled { jobs[index].status = .cancelled; jobs[index].detail = "abgebrochen"; finishOne(); return }
         jobs[index].status = .running
         do {
             let outcome = try await optimizer.optimize(input: url, destination: destination, settings: settings)
@@ -150,9 +162,20 @@ final class OptimizeModel {
             jobs[index].detail = "schon optimal"
         case .failure(let error):
             jobs[index].status = .failed
-            jobs[index].detail = "\(error)"
+            jobs[index].detail = Self.friendlyError(error)
         }
         updateSummary()
+    }
+
+    /// Maps internal errors to plain language; avoids dumping raw error structs with internal paths.
+    private static func friendlyError(_ error: Error) -> String {
+        switch error {
+        case OptimizerError.unsupportedFormat: "Format wird nicht unterstützt"
+        case is ValidationError: "Ergebnis nicht sicher (übersprungen)"
+        case is EncoderError: "Konnte nicht verkleinert werden"
+        case ProcessRunnerError.timedOut: "Zeitüberschreitung"
+        default: "Fehler beim Verarbeiten"
+        }
     }
 
     private func notifyIfDone() {

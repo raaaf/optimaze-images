@@ -135,6 +135,9 @@ public struct ImageOptimizer: Sendable {
             let applicable = lossy.filter { $0.canEncode(from: p.format, hasAlpha: p.hasAlpha) }
             // Decode the reference once; it is constant across every iteration and encoder.
             let referencePNG = applicable.isEmpty ? nil : try? metric.decodeReference(input, into: tmpDir)
+            if !applicable.isEmpty, referencePNG == nil {
+                log.log("reference decode failed for \(input.lastPathComponent); lossy path skipped")
+            }
             for adapter in applicable {
                 guard let referencePNG else { break }
                 if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: ctx, input: input) {
@@ -192,7 +195,9 @@ public struct ImageOptimizer: Sendable {
 
         try await SvgAdapter().encode(input: input, quality: nil, output: tmp, context: ctx)
         let optimizedBytes = try fileSize(tmp)
-        let stillValid = (try? String(contentsOf: tmp, encoding: .utf8))?.contains("<svg") ?? false
+        // Require both an opening and a closing svg tag, so a truncated/garbled output is rejected.
+        let content = (try? String(contentsOf: tmp, encoding: .utf8)) ?? ""
+        let stillValid = content.contains("<svg") && content.contains("</svg")
 
         guard optimizedBytes > 0, optimizedBytes < originalBytes, stillValid else {
             return OptimizeOutcome(input: input, outputURL: nil, originalBytes: originalBytes,
@@ -241,7 +246,7 @@ public struct ImageOptimizer: Sendable {
             }
             if !encoded { break }
 
-            let score = try await metric.score(referencePNG: referencePNG, distorted: tmp)
+            let score = try await metric.score(referencePNG: referencePNG, distorted: tmp, scratchDir: tmpDir)
             let bytes = try fileSize(tmp)
             log.log("lossy \(adapter.id.rawValue) q=\(mid) score=\(String(format: "%.2f", score)) bytes=\(bytes)")
 
@@ -292,6 +297,7 @@ public struct ImageOptimizer: Sendable {
     private func competitionSet(for p: ImageProbeResult) -> [EncoderAdapter] {
         var set: [EncoderAdapter] = []
         let graphic = p.imageClass == .graphic
+        // JPEG only when there is no real transparency; a present-but-opaque alpha channel is safe to drop.
         if !p.hasTransparency { set.append(MozjpegAdapter(keepFullChroma: graphic)) }
         set.append(AvifAdapter(keepFullChroma: graphic))
         set.append(JxlAdapter())

@@ -21,12 +21,20 @@ struct ContentView: View {
         } isTargeted: { isTargeted = $0 }
         .overlay(alignment: .top) {
             if !model.engineReady {
-                Text("Engines fehlen. scripts/fetch-binaries.sh ausführen.")
+                Text("Die App ist unvollständig installiert. Bitte neu installieren.")
                     .font(.callout).padding(8)
                     .background(.red.opacity(0.9), in: .rect(cornerRadius: 6))
                     .foregroundStyle(.white).padding(8)
             }
         }
+    }
+
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { model.add(panel.urls) }
     }
 
     // MARK: - Empty state: the drop zone
@@ -44,10 +52,13 @@ struct ContentView: View {
                     .font(.system(size: 54, weight: .light))
                     .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
                     .scaleEffect(isTargeted ? 1.08 : 1)
+                    .accessibilityHidden(true)
                 Text("Bilder hierher ziehen")
                     .font(.title3.weight(.medium))
                 Text("und sie werden automatisch kleiner")
                     .font(.callout).foregroundStyle(.secondary)
+                Button("Dateien auswählen…") { chooseFiles() }
+                    .padding(.top, 2)
                 Text("JPEG · PNG · GIF · HEIC · WebP · AVIF · SVG")
                     .font(.caption).foregroundStyle(.tertiary)
                     .padding(.top, 2)
@@ -57,6 +68,9 @@ struct ContentView: View {
         }
         .padding(16)
         .animation(.easeInOut(duration: 0.15), value: isTargeted)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Ablagebereich für Bilder")
+        .accessibilityHint("Ziehe Bilder hierher oder wähle Dateien aus, um sie zu verkleinern")
     }
 
     // MARK: - Results
@@ -67,12 +81,13 @@ struct ContentView: View {
                 JobRowView(job: job)
             }
             .listStyle(.inset)
-            .frame(minHeight: 200)
+            .frame(minHeight: 200, maxHeight: 420)   // scroll internally instead of growing the window
 
             Divider()
             HStack(spacing: 10) {
                 if let summary = model.summary {
                     Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
+                        .accessibilityHidden(true)
                     Text(summary).font(.callout.monospacedDigit().weight(.medium))
                 } else if model.isRunning {
                     Text("Verarbeite…").font(.callout)
@@ -95,13 +110,17 @@ private struct JobRowView: View {
         HStack(spacing: 8) {
             Image(systemName: job.statusSymbol)
                 .foregroundStyle(job.statusColor)
+                .accessibilityHidden(true)
             Text(job.name).lineLimit(1).truncationMode(.middle)
+                .help(job.name)
             Spacer()
             Text(job.detail)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(job.name), \(job.statusDescription)")
         .if(job.outputURL) { view, url in
             view.draggable(url)
         }
