@@ -5,8 +5,13 @@ struct OptimazeImagesApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .frame(minWidth: 480, minHeight: 360)
+                .task {
+                    NotificationManager.requestAuthorizationAtLaunch()
+                    _ = WatchManager.shared   // start watching configured folders at launch
+                }
         }
+        .defaultSize(width: 360, height: 360)
+        .defaultPosition(.center)
         .windowResizability(.contentSize)
 
         Settings {

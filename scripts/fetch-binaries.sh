@@ -40,6 +40,7 @@ build_cargo() {
 # ssimulacra2_rs default-links vapoursynth (video); we only need still-image scoring.
 build_cargo "ssimulacra2_rs" "ssimulacra2_rs" --no-default-features
 build_cargo "oxipng"         "oxipng"
+build_cargo "oxvg"           "oxvg"            # SVG optimizer (lossless XML minify)
 
 # --- Homebrew-provided engines (copied, with their @rpath dylibs) ----------------
 # The binaries use LC_RPATH @loader_path/../lib, so copying their @rpath dylibs into

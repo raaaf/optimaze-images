@@ -94,6 +94,11 @@ public struct ImageOptimizer: Sendable {
         destination: OutputDestination,
         settings: OptimizeSettings = .lossless
     ) async throws -> OptimizeOutcome {
+        // SVG is XML, not raster: it bypasses the probe/metric pipeline entirely.
+        if ImageFormat.from(url: input) == .svg {
+            return try await optimizeSVG(input: input, destination: destination,
+                                         ctx: context.with(stripMetadata: settings.stripMetadata))
+        }
         let p = try probe.probe(input)
         let originalBytes = try fileSize(input)
         let ctx = context.with(stripMetadata: settings.stripMetadata)
@@ -172,6 +177,40 @@ public struct ImageOptimizer: Sendable {
         )
     }
 
+    /// SVG-specific lossless flow (oxvg). No probe, no metric: minify the XML, keep it only if it is
+    /// smaller and still a valid SVG.
+    private func optimizeSVG(input: URL, destination: OutputDestination, ctx: EncodeContext) async throws -> OptimizeOutcome {
+        let originalBytes = try fileSize(input)
+        let svgProbe = ImageProbeResult(
+            format: .svg, width: 0, height: 0, hasAlpha: false, hasTransparency: false,
+            bitDepth: 8, colorModel: .unknown, frameCount: 1, isAnimated: false, imageClass: .graphic)
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let tmp = tmpDir.appendingPathComponent("out.svg")
+
+        try await SvgAdapter().encode(input: input, quality: nil, output: tmp, context: ctx)
+        let optimizedBytes = try fileSize(tmp)
+        let stillValid = (try? String(contentsOf: tmp, encoding: .utf8))?.contains("<svg") ?? false
+
+        guard optimizedBytes > 0, optimizedBytes < originalBytes, stillValid else {
+            return OptimizeOutcome(input: input, outputURL: nil, originalBytes: originalBytes,
+                                   optimizedBytes: originalBytes, usedEncoder: nil, score: nil,
+                                   didImprove: false, probe: svgProbe)
+        }
+        // SVG optimization (oxvg) can make semantic changes that a byte/parse check cannot verify as
+        // visually identical, so we NEVER overwrite the original SVG. Overwrite is downgraded to a
+        // sibling copy; the user keeps the original and decides.
+        let safeDestination: OutputDestination = (destination == .overwrite) ? .suffix("min") : destination
+        let ext = input.pathExtension.isEmpty ? "svg" : input.pathExtension
+        let finalURL = try writer.write(optimizedTemp: tmp, original: input, outputExtension: ext, destination: safeDestination)
+        log.log("WINNER oxvg bytes=\(optimizedBytes) -> \(finalURL.lastPathComponent)")
+        return OptimizeOutcome(input: input, outputURL: finalURL, originalBytes: originalBytes,
+                               optimizedBytes: optimizedBytes, usedEncoder: .oxvg, score: nil,
+                               didImprove: true, probe: svgProbe)
+    }
+
     /// Smallest quality whose score still meets `target`. Returns the kept best candidate file.
     /// `input` is the encoder source; `referencePNG` is the pre-decoded reference used for scoring.
     private func binarySearch(
@@ -240,9 +279,24 @@ public struct ImageOptimizer: Sendable {
         case .gif:
             // GIF stays GIF (lossless). Animated-GIF cross-format would need gif2webp; deferred.
             return ([GifsicleAdapter()], [])
+        case .heic, .tiff, .webp, .avif, .jxl:
+            // No same-format re-encoder is bundled for these; optimize by re-encoding to the best
+            // modern format via the full competition. Output format changes (which is the point).
+            return ([], allowLossy ? competitionSet(for: p) : [])
         default:
             return ([], [])
         }
+    }
+
+    /// Full cross-format competition for decode-only inputs: JPEG (opaque only), AVIF, JXL, WebP.
+    private func competitionSet(for p: ImageProbeResult) -> [EncoderAdapter] {
+        var set: [EncoderAdapter] = []
+        let graphic = p.imageClass == .graphic
+        if !p.hasTransparency { set.append(MozjpegAdapter(keepFullChroma: graphic)) }
+        set.append(AvifAdapter(keepFullChroma: graphic))
+        set.append(JxlAdapter())
+        set.append(WebpAdapter())
+        return set
     }
 
     /// Cross-format lossy candidates for maximal mode. Kept to the 2 strongest per image class so

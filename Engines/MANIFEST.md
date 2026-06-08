@@ -16,6 +16,7 @@ These are build artifacts and are gitignored; re-run the script to recreate them
 | avifenc / avifdec | libavif 1.4.2 (aom 3.14.1) | Homebrew | AVIF. aom defaults to `tune=iq` for stills in this build; we encode 10-bit. |
 | cjxl / djxl | libjxl 0.11.2 | Homebrew | JPEG XL. |
 | gifsicle | 1.96 | Homebrew | Lossless GIF (-O3). |
+| oxvg | 0.0.5 | `cargo install oxvg` | Lossless SVG minify. |
 
 ## Dylibs (Engines/lib + DYLD fallback)
 
@@ -29,6 +30,5 @@ distribution-phase task.
 ## Deferred / open
 
 - **jpegli** (`cjpegli`): not shipped in Homebrew jpeg-xl; add later by building libjxl tools.
-- **SVG (oxvg)**: crate is at 0.0.5 (alpha, library-first), no stable CLI; deferred.
 - **Universal2**: current binaries are arm64 only. For distribution, `lipo` arm64 + x86_64.
 - **Standalone dylib bundling**: rely on DYLD fallback for now; rewrite rpaths for distribution.

@@ -1,6 +1,5 @@
 import SwiftUI
 import Observation
-import UserNotifications
 import OptimizerCore
 
 struct OptimizeJob: Identifiable {
@@ -65,29 +64,29 @@ final class OptimizeModel {
     private var pending = 0
     private var batchTasks: [Task<Void, Never>] = []
 
-    /// Input formats the pipeline handles. (Output may differ in maximal mode.)
-    private let supported: Set<ImageFormat> = [.jpeg, .png, .gif]
-
     init() {
-        let engines: EngineLocator
-        if let resourceURL = Bundle.main.resourceURL {
-            engines = EngineLocator(searchPaths: [resourceURL.appendingPathComponent("bin", isDirectory: true)])
-        } else {
-            engines = EngineLocator(searchPaths: [])
-        }
-        let context = EncodeContext(runner: SystemProcessRunner(), engines: engines)
-        let logURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            .map { $0.appendingPathComponent("OptimazeImages/jobs.log") }
-        let log: JobLogging = logURL.map { FileJobLog(url: $0) } ?? NullJobLog()
-        optimizer = ImageOptimizer(context: context, log: log)
-        engineReady = engines.url(for: "jpegtran") != nil && engines.url(for: "oxipng") != nil
+        optimizer = AppEngines.makeOptimizer()
+        engineReady = AppEngines.ready
     }
 
     func add(_ urls: [URL]) {
-        let images = urls.filter { url in
-            guard let f = ImageFormat.from(url: url) else { return false }
-            return supported.contains(f)
+        var images: [URL] = []
+        var unsupported: [URL] = []
+        for url in urls {
+            if AppEngines.isSupported(url) {
+                images.append(url)
+            } else {
+                unsupported.append(url)
+            }
         }
+
+        // Surface skipped files instead of silently dropping them.
+        for url in unsupported {
+            let ext = url.pathExtension.isEmpty ? "?" : url.pathExtension.lowercased()
+            jobs.append(OptimizeJob(name: url.lastPathComponent, status: .failed,
+                                    detail: "nicht unterstützt (.\(ext))"))
+        }
+
         guard !images.isEmpty else { return }
 
         let destination = currentOutputDestination()
@@ -158,15 +157,10 @@ final class OptimizeModel {
 
     private func notifyIfDone() {
         let done = jobs.filter { $0.status == .done }.count
-        guard jobs.count >= 8 else { return }   // only for larger batches
-        let content = UNMutableNotificationContent()
-        content.title = "Optimierung fertig"
-        content.body = summary ?? "\(done) Dateien verkleinert"
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert]) { granted, _ in
-            if granted { center.add(request) }
-        }
+        guard done >= 1 else { return }
+        NotificationManager.notify(
+            title: "Fertig optimiert",
+            body: summary ?? "\(done) Bilder verkleinert")
     }
 
     private func updateSummary() {

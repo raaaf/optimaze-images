@@ -54,8 +54,11 @@ xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
 
 ## Deferred (see MANIFEST.md)
 
-SVG (oxvg 0.0.5 too immature), jpegli (`cjpegli` not in Homebrew jpeg-xl), universal2 binaries,
-standalone dylib bundling, In-Place undo, folder watcher/automation.
+jpegli (`cjpegli` not in Homebrew jpeg-xl), universal2 binaries, standalone dylib bundling,
+In-Place undo, folder watcher/automation, animated-GIF→WebP.
+
+Supported inputs: JPEG, PNG, GIF, SVG (oxvg), and HEIC/TIFF/WebP/AVIF/JXL (re-encoded to a modern
+format via the competition, since no same-format re-encoder is bundled).
 
 ## Audited, accepted (not bugs to fix now)
 

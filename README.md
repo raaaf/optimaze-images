@@ -17,14 +17,20 @@ still meets your target.
 - **Encoder competition**: the smallest valid candidate wins.
   - JPEG: jpegtran (lossless) + mozjpeg (lossy)
   - PNG: oxipng (lossless) + pngquant (lossy)
-  - GIF: gifsicle (lossless)
-  - Maximal mode also tries AVIF (libaom `tune=iq`, 10-bit), JPEG XL, and WebP, switching format
-    when it yields a smaller file at the same perceptual quality.
+  - GIF: gifsicle (lossless), SVG: oxvg (lossless minify)
+  - "Modern formats" mode also tries AVIF (libaom `tune=iq`, 10-bit), JPEG XL, and WebP, switching
+    format when it yields a smaller file at the same perceptual quality.
+  - HEIC / TIFF / WebP / AVIF / JXL inputs are re-encoded to the best modern format (no same-format
+    re-encoder is bundled for them).
 - **Safe by design**: never produces a larger file; validates every result (decodable, dimensions
   preserved, real transparency preserved) before writing; overwrites originals atomically.
 - **Output**: overwrite in place (default), sibling `.min` copy, or a fixed folder.
 - **Batch**: bounded-concurrency processing (no CPU oversubscription), cancel, completion
   notification, drag finished files out to Finder.
+- **Folder watching**: watch chosen folders and auto-optimize images dropped into them; existing
+  files are left untouched, only new ones are processed.
+- **SVG safety**: SVG minification (oxvg) can make semantic changes a byte check cannot verify, so
+  SVGs are never overwritten in place; a sibling copy is written instead.
 
 ## Architecture
 
