@@ -18,7 +18,9 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
   `ImageOptimizer` (competition + binary search + safe write), `MetricService`, `OutputWriter`,
   `Validator`, `JobLog`.
 - `App/` — SwiftUI app. `OptimizeModel` (bounded-concurrency batch via `ConcurrencyGate`),
-  `ContentView`, `SettingsView`, `AppSettings`.
+  `ContentView` (drop zone + results), `SettingsView`, `AppSettings` (beginner-friendly presets),
+  `AppEngines` (shared optimizer factory), `WatchManager` + `FolderMonitor` (auto-optimize watched
+  folders), `NotificationManager`.
 - `Engines/bin` + `Engines/lib` — bundled binaries, built by `scripts/fetch-binaries.sh`
   (gitignored). `project.yml` (xcodegen) copies them into the app bundle's `Resources/`.
 
@@ -42,12 +44,14 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
 - Overwrite is atomic (temp → validate → `replaceItemAt`).
 - Keep the ICC profile by default (color fidelity); only strip other metadata on opt-in.
 - Lossy/metric path is skipped for animated, CMYK, and >8-bit inputs.
+- SVG (oxvg) is never overwritten in place — its semantic changes can't be byte-verified as
+  visually identical, so overwrite is downgraded to a sibling copy.
 
 ## Commands
 
 ```bash
 bash scripts/fetch-binaries.sh   # build/fetch engines
-swift test                       # core tests (24, fast)
+swift test                       # core tests (32, fast)
 xcodegen generate                # regenerate .xcodeproj
 xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
 ```
@@ -55,7 +59,7 @@ xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
 ## Deferred (see MANIFEST.md)
 
 jpegli (`cjpegli` not in Homebrew jpeg-xl), universal2 binaries, standalone dylib bundling,
-In-Place undo, folder watcher/automation, animated-GIF→WebP.
+In-Place undo, animated-GIF→WebP, SVG render-based verification (currently copy-only for safety).
 
 Supported inputs: JPEG, PNG, GIF, SVG (oxvg), and HEIC/TIFF/WebP/AVIF/JXL (re-encoded to a modern
 format via the competition, since no same-format re-encoder is bundled).
@@ -66,7 +70,6 @@ format via the competition, since no same-format re-encoder is bundled).
   from your own brew/cargo.
 - `ImageProbe` photo/graphic classifier counts premultiplied RGB — only a heuristic for encoder
   preselection, not correctness.
-- Notification authorization is requested at first batch completion, not app launch.
-- Maximal + overwrite + format change replaces the new-extension file then deletes the original
+- Modern-formats + overwrite + format change replaces the new-extension file then deletes the original
   (a two-step window); the same-format overwrite path is atomic.
 - Output folder is stored as a plain path, not a security-scoped bookmark (fine while non-sandboxed).

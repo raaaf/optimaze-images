@@ -55,7 +55,7 @@ The core has no UI dependency and is fully unit-testable without the real binari
 ## Build
 
 Requirements: macOS 15+, Xcode 26+, Rust (cargo), Homebrew,
-[xcodegen](https://github.com/yonghah/xcodegen) (`brew install xcodegen`).
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
 # 1. Fetch/build the engine binaries into Engines/bin (+ dylibs into Engines/lib)
@@ -79,5 +79,6 @@ universal2 are distribution-phase tasks.
 
 ## Status
 
-Non-sandboxed, personal-use tool. Phases 0-4 implemented (24 tests green). Deferred: SVG, jpegli,
-universal2 binaries, standalone dylib bundling. See `docs/plans/`.
+Non-sandboxed, personal-use tool (32 tests green). Inputs: JPEG, PNG, GIF, SVG, HEIC, TIFF, WebP,
+AVIF, JXL. Folder watching included. Deferred: jpegli, universal2 binaries, standalone dylib
+bundling, SVG render-based verification. See `docs/plans/` and `Engines/MANIFEST.md`.
