@@ -14,9 +14,10 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
 ## Layout
 
 - `Sources/OptimizerCore/` — core, no UI, fully testable. Key types: `ProcessRunner` (faked in
-  tests), `ImageProbe` (single source of truth for image properties), `EncoderAdapter` + adapters,
+  tests), `ImageProbe` (single source of truth for image properties), `EngineLocator` (resolves
+  bundled binaries), `ImageDecoder` (ImageIO → sRGB PNG), `EncoderAdapter` + adapters,
   `ImageOptimizer` (competition + binary search + safe write), `MetricService`, `OutputWriter`,
-  `Validator`, `JobLog`.
+  `Validator`, `JobLog`, `LosslessOptimizer` (single-adapter lossless primitive, test-only).
 - `App/` — SwiftUI app. `OptimizeModel` (bounded-concurrency batch via `ConcurrencyGate`),
   `ContentView` (drop zone + results), `SettingsView`, `AppSettings` (beginner-friendly presets),
   `AppEngines` (shared optimizer factory), `WatchManager` + `FolderMonitor` (auto-optimize watched

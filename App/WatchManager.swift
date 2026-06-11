@@ -117,9 +117,11 @@ final class WatchManager {
         guard debounceTasks[folderPath] == nil else { return }
         debounceTasks[folderPath] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))   // coalesce bursts, let copies finish
-            self?.debounceTasks[folderPath] = nil
-            if Task.isCancelled { return }
-            await self?.processPending(folderPath)
+            guard let self, !Task.isCancelled else { self?.debounceTasks[folderPath] = nil; return }
+            await self.processPending(folderPath)
+            self.debounceTasks[folderPath] = nil
+            // Events die waehrend der Verarbeitung kamen, bekommen ihren eigenen Debounce-Zyklus.
+            if self.pendingPaths[folderPath]?.isEmpty == false { self.scheduleProcess(folderPath) }
         }
     }
 
@@ -128,9 +130,10 @@ final class WatchManager {
         pendingPaths[folderPath] = []
         for path in paths {
             let url = URL(fileURLWithPath: path)
-            let vals = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
-            guard vals?.isSymbolicLink != true, vals?.isRegularFile == true else { continue }
-            let key = fileKey(url)
+            guard let vals = try? url.resourceValues(
+                    forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
+                  vals.isSymbolicLink != true, vals.isRegularFile == true else { continue }
+            let key = fileKey(url, vals: vals)
             if seen.contains(key) { continue }
             // Only touch files that have stopped changing, so a half-written copy is never optimized.
             guard await isStable(url) else { continue }   // not marked seen -> retried on next event
@@ -152,7 +155,8 @@ final class WatchManager {
                                            body: "\(url.lastPathComponent) (−\(saved)%)")
             }
         } catch {
-            // Leave the file as-is; nothing is destroyed (optimizer validates before writing).
+            // Datei bleibt unveraendert; nichts wird zerstoert (Optimizer validiert vor dem Schreiben).
+            lastActivity = "\(url.lastPathComponent): nicht verarbeitet"
         }
     }
 
@@ -171,10 +175,10 @@ final class WatchManager {
         return first == second
     }
 
-    private func fileKey(_ url: URL) -> String {
-        let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        let mtime = vals?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        let size = vals?.fileSize ?? 0
-        return "\(url.lastPathComponent)|\(mtime)|\(size)"   // sub-second mtime + size, no collisions
+    private func fileKey(_ url: URL, vals: URLResourceValues? = nil) -> String {
+        let v = vals ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]))
+        let mtime = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let size = v?.fileSize ?? 0
+        return "\(url.path)|\(mtime)|\(size)"   // full path + sub-second mtime + size, keine Kollisionen
     }
 }

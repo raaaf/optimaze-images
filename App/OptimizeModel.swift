@@ -120,6 +120,16 @@ final class OptimizeModel {
         batchTasks.forEach { $0.cancel() }
     }
 
+    func reset() {
+        guard !isRunning else { return }
+        jobs.removeAll()
+        summary = nil
+        totalOriginal = 0
+        totalOptimized = 0
+        pending = 0
+        batchTasks.removeAll()
+    }
+
     private func runOne(url: URL, at index: Int, destination: OutputDestination, settings: OptimizeSettings) async {
         // Skip the gate entirely if already cancelled, so no slot is held while suspended.
         if Task.isCancelled { jobs[index].status = .cancelled; jobs[index].detail = "abgebrochen"; finishOne(); return }

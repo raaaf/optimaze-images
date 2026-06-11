@@ -51,6 +51,11 @@ struct SettingsView: View {
                             Button("Ordner wählen…") { chooseFolder() }
                         }
                         .padding(.top, 2)
+                        if folderPath.isEmpty {
+                            Text("Solange kein Ordner gewählt ist, werden Kopien neben den Originalen abgelegt.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
 
@@ -88,7 +93,7 @@ struct SettingsView: View {
                     } else {
                         ForEach(watch.folders) { folder in
                             HStack {
-                                Image(systemName: "folder")
+                                Image(systemName: "folder").accessibilityHidden(true)
                                 Text(folder.name)
                                 Text(folder.path).font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle)

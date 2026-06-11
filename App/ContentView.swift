@@ -5,6 +5,7 @@ import OptimizerCore
 struct ContentView: View {
     @State private var model = OptimizeModel()
     @State private var isTargeted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -14,6 +15,7 @@ struct ContentView: View {
                 resultsView
             }
         }
+        .animation(reduceMotion ? nil : .default, value: model.jobs.isEmpty)
         .frame(minWidth: 340, minHeight: 340)
         .dropDestination(for: URL.self) { urls, _ in
             model.add(urls)
@@ -51,7 +53,7 @@ struct ContentView: View {
                 Image(systemName: "photo.badge.arrow.down")
                     .font(.system(size: 54, weight: .light))
                     .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
-                    .scaleEffect(isTargeted ? 1.08 : 1)
+                    .scaleEffect(isTargeted && !reduceMotion ? 1.08 : 1)
                     .accessibilityHidden(true)
                 Text("Bilder hierher ziehen")
                     .font(.title3.weight(.medium))
@@ -67,7 +69,7 @@ struct ContentView: View {
             .multilineTextAlignment(.center)
         }
         .padding(16)
-        .animation(.easeInOut(duration: 0.15), value: isTargeted)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isTargeted)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ablagebereich für Bilder")
         .accessibilityHint("Ziehe Bilder hierher oder wähle Dateien aus, um sie zu verkleinern")
@@ -89,13 +91,17 @@ struct ContentView: View {
                     Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green)
                         .accessibilityHidden(true)
                     Text(summary).font(.callout.monospacedDigit().weight(.medium))
+                        .accessibilityAddTraits(.updatesFrequently)
                 } else if model.isRunning {
                     Text("Verarbeite…").font(.callout)
                 }
                 Spacer()
                 if model.isRunning {
                     ProgressView().controlSize(.small)
+                        .accessibilityLabel("Verarbeitung läuft")
                     Button("Abbrechen") { model.cancel() }
+                } else {
+                    Button("Leeren") { model.reset() }
                 }
             }
             .padding(10)

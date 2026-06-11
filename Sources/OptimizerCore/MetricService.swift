@@ -7,6 +7,9 @@ public struct MetricService: Sendable {
     let context: EncodeContext
     let decoder: ImageDecoder
 
+    /// SSIMULACRA2 never exceeds 100; a small margin tolerates rounding in CLI output.
+    private static let scoreUpperBound = 100.5
+
     public init(context: EncodeContext, decoder: ImageDecoder = ImageDecoder()) {
         self.context = context
         self.decoder = decoder
@@ -67,7 +70,7 @@ public struct MetricService: Sendable {
         // Prefer an explicit "Score:" line.
         for line in output.split(whereSeparator: \.isNewline) {
             if let range = line.range(of: "Score:") {
-                if let v = firstFloat(in: String(line[range.upperBound...])), v <= 100.5 {
+                if let v = firstFloat(in: String(line[range.upperBound...])), v <= scoreUpperBound {
                     return v
                 }
             }
@@ -76,7 +79,7 @@ public struct MetricService: Sendable {
         var last: Double?
         var current = ""
         func flush() {
-            if let d = Double(current), current.contains(where: \.isNumber), d <= 100.5 { last = d }
+            if let d = Double(current), current.contains(where: \.isNumber), d <= scoreUpperBound { last = d }
             current = ""
         }
         for ch in output {
