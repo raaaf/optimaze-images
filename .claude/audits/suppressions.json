@@ -1,0 +1,40 @@
+{
+  "suppressions": [
+    {
+      "pattern": "fetch-binaries.sh has no checksum/signature pinning (supply chain)",
+      "reason": "Accepted in 2026-06-08 and 2026-06-11 audits: personal, non-sandboxed tool built from the user's own brew/cargo. Documented in CLAUDE.md 'Audited, accepted'.",
+      "added": "2026-06-11",
+      "source": "2026-06-08-full-audit.md, 2026-06-11-full-audit.md"
+    },
+    {
+      "pattern": "ConcurrencyGate limit = activeProcessorCount (no CPU oversubscription guard)",
+      "reason": "Accepted in both audits: encoders run sequentially within a job and single-threaded, so no real oversubscription.",
+      "added": "2026-06-11",
+      "source": "2026-06-08-full-audit.md, 2026-06-11-full-audit.md"
+    },
+    {
+      "pattern": "ImageProbe photo/graphic classifier counts premultiplied RGB",
+      "reason": "Heuristic for encoder preselection only, not a correctness path. Accepted in CLAUDE.md.",
+      "added": "2026-06-11",
+      "source": "CLAUDE.md 'Audited, accepted'"
+    },
+    {
+      "pattern": "Output folder stored as a plain path, not a security-scoped bookmark",
+      "reason": "Fine while the app is non-sandboxed. Accepted in CLAUDE.md.",
+      "added": "2026-06-11",
+      "source": "CLAUDE.md 'Audited, accepted'"
+    },
+    {
+      "pattern": "Modern-formats + overwrite + format change uses a two-step replace-then-delete window",
+      "reason": "Same-format overwrite path is atomic; the cross-format window is accepted. Documented in CLAUDE.md.",
+      "added": "2026-06-11",
+      "source": "CLAUDE.md 'Audited, accepted'"
+    },
+    {
+      "pattern": "FileJobLog opens/closes a FileHandle per log line",
+      "reason": "Intentional append-safety across two optimizer instances (UI + watcher) sharing one debug log. Micro-cost on a debug-only path.",
+      "added": "2026-06-11",
+      "source": "2026-06-11-full-audit.md"
+    }
+  ]
+}
