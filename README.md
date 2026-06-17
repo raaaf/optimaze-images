@@ -82,3 +82,13 @@ universal2 are distribution-phase tasks.
 Non-sandboxed, personal-use tool (32 tests green). Inputs: JPEG, PNG, GIF, SVG, HEIC, TIFF, WebP,
 AVIF, JXL. Folder watching included. Deferred: jpegli, universal2 binaries, standalone dylib
 bundling, SVG render-based verification. See `docs/plans/` and `Engines/MANIFEST.md`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+## Author
+
+Rafael Alex — Designer & Developer from Fürth, Germany.
+Websites, apps and AI tools, built by one person.
+[rafaelalex.de](https://rafaelalex.de) · [@raaaf](https://github.com/raaaf)
