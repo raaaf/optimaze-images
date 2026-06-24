@@ -39,6 +39,9 @@ public protocol EncoderAdapter: Sendable {
 public enum EncoderError: Error, Sendable, CustomStringConvertible {
     case unsupportedQuality
     case engineFailed(EncoderID, code: Int32, stderr: String)
+    /// The encoder ran but could not produce a smaller result at the requested quality
+    /// (e.g. pngquant exit 99). Distinct from a real failure so diagnostics stay clear.
+    case qualityTooLow(EncoderID)
 
     public var description: String {
         switch self {
@@ -46,6 +49,8 @@ public enum EncoderError: Error, Sendable, CustomStringConvertible {
             "This adapter does not take a quality parameter."
         case .engineFailed(let id, let code, let stderr):
             "Encoder \(id.rawValue) failed (exit \(code)): \(stderr)"
+        case .qualityTooLow(let id):
+            "Encoder \(id.rawValue): quality too low to produce a smaller file (no result)."
         }
     }
 }

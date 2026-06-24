@@ -39,3 +39,27 @@ targets:
         CODE_SIGNING_REQUIRED: YES
         ENABLE_HARDENED_RUNTIME: NO
         SWIFT_VERSION: "6.0"
+
+  OptimazeImagesTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: OptimazeImages
+      - package: OptimizerCore
+        product: OptimizerCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+
+schemes:
+  OptimazeImages:
+    build:
+      targets:
+        OptimazeImages: all
+    test:
+      targets:
+        - OptimazeImagesTests

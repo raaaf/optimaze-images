@@ -19,27 +19,35 @@ final class WatchManager {
     private(set) var folders: [WatchedFolder] = []
     var enabled: Bool {
         didSet {
-            UserDefaults.standard.set(enabled, forKey: Keys.enabled)
+            defaults.set(enabled, forKey: Keys.enabled)
             enabled ? startAll() : stopAll()
         }
     }
     private(set) var lastActivity: String?
 
-    private var monitors: [String: FolderMonitor] = [:]
+    private var monitors: [String: any FolderMonitoring] = [:]
     private var resolvedFolder: [String: String] = [:]  // folder path -> symlink-resolved path
     private var seen: Set<String> = []                  // file keys already handled (incl. our outputs)
     private var pendingPaths: [String: Set<String>] = [:]
     private var debounceTasks: [String: Task<Void, Never>] = [:]
     private let optimizer = AppEngines.makeOptimizer()
+    private let defaults: UserDefaults
+    private let makeMonitor: (URL, @escaping @Sendable ([String]) -> Void) -> any FolderMonitoring
 
     private enum Keys {
         static let folders = "watchedFolders"
         static let enabled = "watchEnabled"
     }
 
-    private init() {
-        enabled = UserDefaults.standard.bool(forKey: Keys.enabled)
-        if let data = UserDefaults.standard.data(forKey: Keys.folders),
+    /// Production uses standard defaults + real FSEvents monitors; tests inject an ephemeral defaults
+    /// suite and a no-op monitor factory to exercise add/remove/persist/enable without FSEvents.
+    init(defaults: UserDefaults = .standard,
+         makeMonitor: @escaping (URL, @escaping @Sendable ([String]) -> Void) -> any FolderMonitoring
+            = { FolderMonitor(url: $0, onPaths: $1) }) {
+        self.defaults = defaults
+        self.makeMonitor = makeMonitor
+        enabled = defaults.bool(forKey: Keys.enabled)
+        if let data = defaults.data(forKey: Keys.folders),
            let decoded = try? JSONDecoder().decode([WatchedFolder].self, from: data) {
             folders = decoded
         }
@@ -69,7 +77,7 @@ final class WatchManager {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(folders) {
-            UserDefaults.standard.set(data, forKey: Keys.folders)
+            defaults.set(data, forKey: Keys.folders)
         }
     }
 
@@ -92,7 +100,7 @@ final class WatchManager {
         resolvedFolder[folderPath] = folder.url.resolvingSymlinksInPath().path
         // FSEvents (since-now) reports only changes after start, so existing files are never touched
         // and there is no baseline directory scan.
-        let monitor = FolderMonitor(url: folder.url) { paths in
+        let monitor = makeMonitor(folder.url) { paths in
             Task { @MainActor [weak self] in self?.enqueue(paths, folderPath: folderPath) }
         }
         monitor.start()
@@ -102,11 +110,9 @@ final class WatchManager {
     private func enqueue(_ paths: [String], folderPath: String) {
         guard let resolved = resolvedFolder[folderPath] else { return }
         for path in paths {
-            // Direct children only (FSEvents reports the subtree); match the resolved parent dir.
             let url = URL(fileURLWithPath: path)
-            guard url.resolvingSymlinksInPath().deletingLastPathComponent().path == resolved else { continue }
-            guard AppEngines.isSupported(url),
-                  !url.deletingPathExtension().lastPathComponent.hasSuffix(".min") else { continue }
+            let parent = url.resolvingSymlinksInPath().deletingLastPathComponent().path
+            guard WatchFilter.accepts(url: url, resolvedParentPath: parent, resolvedFolderPath: resolved) else { continue }
             pendingPaths[folderPath, default: []].insert(path)
         }
         guard pendingPaths[folderPath]?.isEmpty == false else { return }
@@ -179,6 +185,6 @@ final class WatchManager {
         let v = vals ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]))
         let mtime = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
         let size = v?.fileSize ?? 0
-        return "\(url.path)|\(mtime)|\(size)"   // full path + sub-second mtime + size, keine Kollisionen
+        return WatchFilter.fileKey(path: url.path, mtime: mtime, size: size)
     }
 }

@@ -30,6 +30,20 @@ public struct ImageProbeResult: Sendable {
     public let isAnimated: Bool
     public let imageClass: ImageClass
 
+    public init(format: ImageFormat, width: Int, height: Int, hasAlpha: Bool, hasTransparency: Bool,
+                bitDepth: Int, colorModel: ColorModel, frameCount: Int, isAnimated: Bool, imageClass: ImageClass) {
+        self.format = format
+        self.width = width
+        self.height = height
+        self.hasAlpha = hasAlpha
+        self.hasTransparency = hasTransparency
+        self.bitDepth = bitDepth
+        self.colorModel = colorModel
+        self.frameCount = frameCount
+        self.isAnimated = isAnimated
+        self.imageClass = imageClass
+    }
+
     /// True for inputs the lossy/metric path must not touch as-is (need conversion or lossless-only).
     public var needsSpecialHandling: Bool {
         isAnimated || colorModel == .cmyk || bitDepth > 8

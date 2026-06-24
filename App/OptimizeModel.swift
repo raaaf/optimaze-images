@@ -42,24 +42,6 @@ struct OptimizeJob: Identifiable {
     }
 }
 
-/// Bounds how many optimize jobs run at once so encoders never oversubscribe the CPU.
-actor ConcurrencyGate {
-    private let limit: Int
-    private var active = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    init(limit: Int) { self.limit = max(1, limit) }
-
-    func acquire() async {
-        if active < limit { active += 1; return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-    func release() {
-        if waiters.isEmpty { active -= 1 }
-        else { waiters.removeFirst().resume() }
-    }
-}
-
 @MainActor
 @Observable
 final class OptimizeModel {
@@ -67,7 +49,10 @@ final class OptimizeModel {
     private(set) var summary: String?
     private(set) var isRunning = false
 
-    private let optimizer: ImageOptimizer
+    private let optimizer: any ImageOptimizing
+    private let destinationProvider: @MainActor () -> OutputDestination
+    private let settingsProvider: @MainActor () -> OptimizeSettings
+    private let notifier: @MainActor (String, String) -> Void
     private let gate = ConcurrencyGate(limit: ProcessInfo.processInfo.activeProcessorCount)
     let engineReady: Bool
 
@@ -76,9 +61,18 @@ final class OptimizeModel {
     private var pending = 0
     private var batchTasks: [Task<Void, Never>] = []
 
-    init() {
-        optimizer = AppEngines.makeOptimizer()
-        engineReady = AppEngines.ready
+    /// Production uses the real optimizer + live settings; tests inject a fake optimizer and fixed
+    /// providers to exercise `add`/`cancel`/`reset` and the summary deterministically.
+    init(optimizer: any ImageOptimizing = AppEngines.makeOptimizer(),
+         engineReady: Bool = AppEngines.ready,
+         destination: @escaping @MainActor () -> OutputDestination = currentOutputDestination,
+         settings: @escaping @MainActor () -> OptimizeSettings = currentOptimizeSettings,
+         notify: @escaping @MainActor (String, String) -> Void = NotificationManager.notify) {
+        self.optimizer = optimizer
+        self.engineReady = engineReady
+        self.destinationProvider = destination
+        self.settingsProvider = settings
+        self.notifier = notify
     }
 
     func add(_ urls: [URL]) {
@@ -101,8 +95,8 @@ final class OptimizeModel {
 
         guard !images.isEmpty else { return }
 
-        let destination = currentOutputDestination()
-        let settings = currentOptimizeSettings()
+        let destination = destinationProvider()
+        let settings = settingsProvider()
         isRunning = true
         pending += images.count
         for url in images {
@@ -178,22 +172,22 @@ final class OptimizeModel {
     }
 
     /// Maps internal errors to plain language; avoids dumping raw error structs with internal paths.
+    /// The error classification lives in the core (`classifyOptimizeFailure`, tested there); this is
+    /// only the localized lookup.
     private static func friendlyError(_ error: Error) -> String {
-        switch error {
-        case OptimizerError.unsupportedFormat: "Format wird nicht unterstützt"
-        case is ValidationError: "Ergebnis nicht sicher (übersprungen)"
-        case is EncoderError: "Konnte nicht verkleinert werden"
-        case ProcessRunnerError.timedOut: "Zeitüberschreitung"
-        default: "Fehler beim Verarbeiten"
+        switch classifyOptimizeFailure(error) {
+        case .unsupportedFormat: "Format wird nicht unterstützt"
+        case .unsafeResult: "Ergebnis nicht sicher (übersprungen)"
+        case .encodeFailed: "Konnte nicht verkleinert werden"
+        case .timedOut: "Zeitüberschreitung"
+        case .unknown: "Fehler beim Verarbeiten"
         }
     }
 
     private func notifyIfDone() {
         let done = jobs.filter { $0.status == .done }.count
         guard done >= 1 else { return }
-        NotificationManager.notify(
-            title: "Fertig optimiert",
-            body: summary ?? "\(done) Bilder verkleinert")
+        notifier("Fertig optimiert", summary ?? "\(done) Bilder verkleinert")
     }
 
     private func updateSummary() {

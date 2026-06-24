@@ -40,6 +40,18 @@ public struct OptimizeOutcome: Sendable {
     public let didImprove: Bool
     public let probe: ImageProbeResult
 
+    public init(input: URL, outputURL: URL?, originalBytes: Int, optimizedBytes: Int,
+                usedEncoder: EncoderID?, score: Double?, didImprove: Bool, probe: ImageProbeResult) {
+        self.input = input
+        self.outputURL = outputURL
+        self.originalBytes = originalBytes
+        self.optimizedBytes = optimizedBytes
+        self.usedEncoder = usedEncoder
+        self.score = score
+        self.didImprove = didImprove
+        self.probe = probe
+    }
+
     public var savings: Double {
         guard originalBytes > 0 else { return 0 }
         return 1.0 - Double(optimizedBytes) / Double(originalBytes)
@@ -298,7 +310,7 @@ public struct ImageOptimizer: Sendable {
         -> (lossless: [EncoderAdapter], lossy: [EncoderAdapter])
     {
         let allowLossy = settings.targetScore != nil && !p.needsSpecialHandling
-        let cross = (allowLossy && settings.mode == .maximal) ? crossFormat(for: p) : []
+        let cross = (allowLossy && settings.mode == .maximal) ? crossFormatCandidates(for: p, policy: .boundedAugment) : []
 
         switch p.format {
         case .jpeg:
@@ -316,34 +328,39 @@ public struct ImageOptimizer: Sendable {
         case .heic, .tiff, .webp, .avif, .jxl:
             // No same-format re-encoder is bundled for these; optimize by re-encoding to the best
             // modern format via the full competition. Output format changes (which is the point).
-            return ([], allowLossy ? competitionSet(for: p) : [])
+            return ([], allowLossy ? crossFormatCandidates(for: p, policy: .fullCompetition) : [])
         default:
             return ([], [])
         }
     }
 
-    /// Full cross-format competition for decode-only inputs: JPEG (opaque only), AVIF, JXL, WebP.
-    private func competitionSet(for p: ImageProbeResult) -> [EncoderAdapter] {
-        var set: [EncoderAdapter] = []
-        let graphic = p.imageClass == .graphic
-        // JPEG only when there is no real transparency; a present-but-opaque alpha channel is safe to drop.
-        if !p.hasTransparency { set.append(MozjpegAdapter(keepFullChroma: graphic)) }
-        set.append(AvifAdapter(keepFullChroma: graphic))
-        set.append(JxlAdapter())
-        set.append(WebpAdapter())
-        return set
+    /// How many cross-format encoders to enter into the competition.
+    private enum CrossFormatPolicy {
+        /// Decode-only inputs have no same-format fallback, so try every modern format:
+        /// JPEG (opaque only), AVIF, JXL, WebP.
+        case fullCompetition
+        /// Maximal mode already has a same-format lossy candidate, so add only the 2 strongest
+        /// cross-format encoders per image class to keep the competition bounded.
+        case boundedAugment
     }
 
-    /// Cross-format lossy candidates for maximal mode. Kept to the 2 strongest per image class so
-    /// the encoder competition stays bounded (each runs its own binary search).
-    private func crossFormat(for p: ImageProbeResult) -> [EncoderAdapter] {
+    /// Cross-format lossy candidates. Both policies key off the photo/graphic class (which selects
+    /// 4:4:4 vs 4:2:0 chroma); a single entry point keeps the two selections from drifting apart.
+    private func crossFormatCandidates(for p: ImageProbeResult, policy: CrossFormatPolicy) -> [EncoderAdapter] {
         let graphic = p.imageClass == .graphic
-        if graphic {
-            // Synthetic content: WebP and 4:4:4 AVIF compress flat regions and edges well.
-            return [WebpAdapter(), AvifAdapter(keepFullChroma: true)]
-        } else {
+        switch policy {
+        case .fullCompetition:
+            var set: [EncoderAdapter] = []
+            // JPEG only when there is no real transparency; a present-but-opaque alpha is safe to drop.
+            if !p.hasTransparency { set.append(MozjpegAdapter(keepFullChroma: graphic)) }
+            set.append(AvifAdapter(keepFullChroma: graphic))
+            set.append(JxlAdapter())
+            set.append(WebpAdapter())
+            return set
+        case .boundedAugment:
+            // Synthetic content: WebP and 4:4:4 AVIF handle flat regions and edges.
             // Photos: AVIF (libaom tune=iq) and JXL lead.
-            return [AvifAdapter(), JxlAdapter()]
+            return graphic ? [WebpAdapter(), AvifAdapter(keepFullChroma: true)] : [AvifAdapter(), JxlAdapter()]
         }
     }
 

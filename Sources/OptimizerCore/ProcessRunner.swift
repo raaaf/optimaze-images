@@ -48,16 +48,23 @@ public struct SystemProcessRunner: ProcessRunner {
         self.libraryFallbackPaths = libraryFallbackPaths
     }
 
+    /// Builds the child's `DYLD_FALLBACK_LIBRARY_PATH`: configured fallback dirs first, then any
+    /// value already present in the environment. Returns nil when there are no fallback paths, so
+    /// the caller leaves the environment untouched. (The actual hand-off to the child is subject to
+    /// SIP, which strips `DYLD_*` for protected binaries; this is the deterministic part.)
+    static func mergedFallbackPath(_ fallbacks: [String], existing: String?) -> String? {
+        guard !fallbacks.isEmpty else { return nil }
+        return (fallbacks + [existing].compactMap { $0 }).joined(separator: ":")
+    }
+
     public func run(_ executable: URL, arguments: [String], timeout: Duration) async throws -> ProcessResult {
         try Task.checkCancellation()
 
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        if !libraryFallbackPaths.isEmpty {
-            var env = ProcessInfo.processInfo.environment
-            let existing = env["DYLD_FALLBACK_LIBRARY_PATH"]
-            let merged = (libraryFallbackPaths + [existing].compactMap { $0 }).joined(separator: ":")
+        var env = ProcessInfo.processInfo.environment
+        if let merged = Self.mergedFallbackPath(libraryFallbackPaths, existing: env["DYLD_FALLBACK_LIBRARY_PATH"]) {
             env["DYLD_FALLBACK_LIBRARY_PATH"] = merged
             process.environment = env
         }

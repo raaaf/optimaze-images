@@ -6,6 +6,8 @@ struct OptimazeImagesApp: App {
         WindowGroup {
             ContentView()
                 .task {
+                    // Skip launch side-effects when the app is only the host for unit tests.
+                    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
                     NotificationManager.requestAuthorizationAtLaunch()
                     _ = WatchManager.shared   // start watching configured folders at launch
                 }

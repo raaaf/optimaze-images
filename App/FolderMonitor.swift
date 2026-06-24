@@ -1,10 +1,17 @@
 import Foundation
 import CoreServices
 
+/// Start/stop seam over a directory monitor, so `WatchManager` can be tested with a no-op monitor
+/// instead of real FSEvents.
+protocol FolderMonitoring: AnyObject {
+    func start()
+    func stop()
+}
+
 /// Watches a directory and reports the specific file paths that change, via FSEvents with
 /// file-level granularity. Only events after `start()` are delivered (existing files are never
 /// reported), and only the changed paths are passed on — no full directory re-listing.
-final class FolderMonitor: @unchecked Sendable {
+final class FolderMonitor: FolderMonitoring, @unchecked Sendable {
     private let url: URL
     private let onPaths: @Sendable ([String]) -> Void
     private var stream: FSEventStreamRef?

@@ -26,11 +26,5 @@ enum AppEngines {
         return ImageOptimizer(context: context, log: log)
     }
 
-    /// Input formats the pipeline accepts.
-    static let supportedFormats: Set<ImageFormat> = [.jpeg, .png, .gif, .svg, .heic, .tiff, .webp, .avif, .jxl]
-
-    static func isSupported(_ url: URL) -> Bool {
-        guard let f = ImageFormat.from(url: url) else { return false }
-        return supportedFormats.contains(f)
-    }
+    static func isSupported(_ url: URL) -> Bool { ImageFormat.isSupportedInput(url) }
 }
