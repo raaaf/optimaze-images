@@ -73,15 +73,16 @@ xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
 ## Engines
 
 See [Engines/MANIFEST.md](Engines/MANIFEST.md) for versions, sources, and the dylib/bundling notes.
-The engines are pulled from Homebrew + cargo and currently resolve their dylibs via Homebrew at
-runtime, so a Homebrew install is required (this is a personal tool). Standalone bundling and
-universal2 are distribution-phase tasks.
+The engines are pulled from Homebrew + cargo. `scripts/make-release.sh` makes them self-contained
+(bundles the full dylib closure, rewrites install names to `@rpath`), signs everything with
+Developer ID + hardened runtime, and notarizes the app for distribution. Universal2 is still a
+deferred distribution task (binaries are arm64-only).
 
 ## Status
 
 Non-sandboxed, personal-use tool (32 tests green). Inputs: JPEG, PNG, GIF, SVG, HEIC, TIFF, WebP,
-AVIF, JXL. Folder watching included. Deferred: jpegli, universal2 binaries, standalone dylib
-bundling, SVG render-based verification. See `docs/plans/` and `Engines/MANIFEST.md`.
+AVIF, JXL. Folder watching included. Deferred: jpegli, universal2 binaries, SVG render-based
+verification. See `docs/plans/` and `Engines/MANIFEST.md`.
 
 ## License
 

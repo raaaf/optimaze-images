@@ -35,8 +35,9 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
   the binary to `fetch-binaries.sh` + `MANIFEST.md`, add tests.
 - Engines run single-threaded (`--threads 1` etc.); concurrency is controlled by the app's gate to
   avoid CPU oversubscription.
-- `SystemProcessRunner` sets `DYLD_FALLBACK_LIBRARY_PATH` so Homebrew dylibs resolve. The app
-  currently requires Homebrew at runtime.
+- `SystemProcessRunner` sets `DYLD_FALLBACK_LIBRARY_PATH` as a dev-time fallback for freshly
+  fetched binaries. `scripts/make-release.sh` makes the engines self-contained (full dylib closure
+  in `Engines/lib`, install names rewritten to `@rpath`), so release builds do not need Homebrew.
 
 ## Invariants (do not break)
 
@@ -55,12 +56,13 @@ bash scripts/fetch-binaries.sh   # build/fetch engines
 swift test                       # core tests (32, fast)
 xcodegen generate                # regenerate .xcodeproj
 xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
+bash scripts/make-release.sh     # distributable: self-contained engines, Developer ID, notarize
 ```
 
 ## Deferred (see MANIFEST.md)
 
-jpegli (`cjpegli` not in Homebrew jpeg-xl), universal2 binaries, standalone dylib bundling,
-In-Place undo, animated-GIF→WebP, SVG render-based verification (currently copy-only for safety).
+jpegli (`cjpegli` not in Homebrew jpeg-xl), universal2 binaries, In-Place undo, animated-GIF→WebP,
+SVG render-based verification (currently copy-only for safety).
 
 Supported inputs: JPEG, PNG, GIF, SVG (oxvg), and HEIC/TIFF/WebP/AVIF/JXL (re-encoded to a modern
 format via the competition, since no same-format re-encoder is bundled).

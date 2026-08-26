@@ -18,17 +18,17 @@ These are build artifacts and are gitignored; re-run the script to recreate them
 | gifsicle | 1.96 | Homebrew | Lossless GIF (-O3). |
 | oxvg | 0.0.5 | `cargo install oxvg` | Lossless SVG minify. |
 
-## Dylibs (Engines/lib + DYLD fallback)
+## Dylibs (Engines/lib, self-contained)
 
-Homebrew binaries link dylibs via `LC_RPATH = @loader_path/../lib`. `fetch-binaries.sh` bundles the
-direct dylibs into `Engines/lib`; transitive deps resolve at runtime via
-`DYLD_FALLBACK_LIBRARY_PATH` (`/opt/homebrew/lib`, `/opt/homebrew/opt/mozjpeg/lib`), set by
-`SystemProcessRunner`. This means the app currently **requires Homebrew on the machine** (fine for a
-personal tool). Full standalone bundling (install_name_tool rewrite of all transitive deps) is the
-distribution-phase task.
+`fetch-binaries.sh` bundles the direct `@rpath` dylibs into `Engines/lib`.
+`scripts/make-release.sh` then makes the tree fully self-contained: it copies the complete
+transitive Homebrew dylib closure into `Engines/lib` and rewrites every `/opt/homebrew` install
+name to `@rpath` (binaries: `LC_RPATH = @loader_path/../lib`, dylibs: `@loader_path`). After that,
+no Homebrew is needed at runtime. `SystemProcessRunner` still sets `DYLD_FALLBACK_LIBRARY_PATH`
+as a dev-time fallback for freshly fetched, not-yet-rewritten binaries (ignored by hardened-runtime
+builds, where rpath resolution alone applies).
 
 ## Deferred / open
 
 - **jpegli** (`cjpegli`): not shipped in Homebrew jpeg-xl; add later by building libjxl tools.
 - **Universal2**: current binaries are arm64 only. For distribution, `lipo` arm64 + x86_64.
-- **Standalone dylib bundling**: rely on DYLD fallback for now; rewrite rpaths for distribution.
