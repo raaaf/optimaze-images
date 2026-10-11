@@ -62,5 +62,5 @@ Dieses Log wird automatisch nach jedem Audit aktualisiert.
 - a11y/UX auf SwiftUI-Views: konstanter Nebenstrom (8 Fixes Audit 1, 3 Audit 2) — VoiceOver-Labels, Reduce-Motion, Dead-Ends.
 
 ### Vorgeschlagene Verbesserungen (Backlog — beim naechsten Audit zur Umsetzung anbieten)
-- [ ] guidelines/data-safety.md (neu): WatchManager/FolderMonitor-Checkliste — fileKey muss `url.path`-eindeutig sein (cross-folder), keine ueberlappenden Debounce-Tasks, jeder `catch` muss ein User-Signal (lastActivity) setzen, stat-Coalescing, Stability-Guard vor Verarbeitung. Begruendung: 9 Watcher-Fixes ueber 2 von 2 Audits.
-- [ ] performance-auditor.md / architecture-Agent: bei FSEvent-/Watcher-Code gezielt nach Concurrency-Reentrancy (Debounce-Task-Overlap, doppelte stat-Reads) suchen — in Audit 1 uebersehen.
+- [x] guidelines/data-safety.md (neu): WatchManager/FolderMonitor-Checkliste — fileKey muss `url.path`-eindeutig sein (cross-folder), keine ueberlappenden Debounce-Tasks, jeder `catch` muss ein User-Signal (lastActivity) setzen, stat-Coalescing, Stability-Guard vor Verarbeitung. Begruendung: 9 Watcher-Fixes ueber 2 von 2 Audits. (applied 2026-09-03: guidelines/native-mobile.md section XVIII)
+- [x] performance-auditor.md / architecture-Agent: bei FSEvent-/Watcher-Code gezielt nach Concurrency-Reentrancy (Debounce-Task-Overlap, doppelte stat-Reads) suchen — in Audit 1 uebersehen. (applied 2026-09-03: guidelines/native-mobile.md section XVIII)
