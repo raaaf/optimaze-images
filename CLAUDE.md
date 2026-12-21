@@ -11,19 +11,11 @@ smallest file that is still visually lossless. UX is frictionless: drop → auto
 
 Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engines/MANIFEST.md`.
 
-## Layout
+## Core
 
-- `Sources/OptimizerCore/` — core, no UI, fully testable. Key types: `ProcessRunner` (faked in
-  tests), `ImageProbe` (single source of truth for image properties), `EngineLocator` (resolves
-  bundled binaries), `ImageDecoder` (ImageIO → sRGB PNG), `EncoderAdapter` + adapters,
-  `ImageOptimizer` (competition + binary search + safe write), `MetricService`, `OutputWriter`,
-  `Validator`, `JobLog`, `LosslessOptimizer` (single-adapter lossless primitive, test-only).
-- `App/` — SwiftUI app. `OptimizeModel` (bounded-concurrency batch via `ConcurrencyGate`),
-  `ContentView` (drop zone + results), `SettingsView`, `AppSettings` (beginner-friendly presets),
-  `AppEngines` (shared optimizer factory), `WatchManager` + `FolderMonitor` (auto-optimize watched
-  folders), `NotificationManager`.
-- `Engines/bin` + `Engines/lib` — bundled binaries, built by `scripts/fetch-binaries.sh`
-  (gitignored). `project.yml` (xcodegen) copies them into the app bundle's `Resources/`.
+- `ImageProbe` is the single source of truth for image properties.
+- `LosslessOptimizer` is test-only.
+- `Engines/bin` and `Engines/lib` are built by `scripts/fetch-binaries.sh` (gitignored); `project.yml` copies them into the app bundle's `Resources/`.
 
 ## Conventions
 
@@ -53,7 +45,7 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
 
 ```bash
 bash scripts/fetch-binaries.sh   # build/fetch engines
-swift test                       # core tests (32, fast)
+swift test                       # core tests
 xcodegen generate                # regenerate .xcodeproj
 xcodebuild -project OptimazeImages.xcodeproj -scheme OptimazeImages build
 bash scripts/make-release.sh     # distributable: self-contained engines, Developer ID, notarize
