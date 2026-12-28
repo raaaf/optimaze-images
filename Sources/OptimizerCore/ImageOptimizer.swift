@@ -131,7 +131,7 @@ public struct ImageOptimizer: Sendable {
                 let bytes = try fileSize(tmp)
                 log.log("lossless \(adapter.id.rawValue) bytes=\(bytes) (orig \(originalBytes))")
                 if bytes > 0, bytes < originalBytes {
-                    try validator.validate(original: p, output: tmp)
+                    try validator.validate(original: p, output: tmp, stripMetadata: settings.stripMetadata)
                     found.append(Candidate(id: adapter.id, url: tmp, bytes: bytes, score: nil, outputFormat: adapter.outputFormat))
                 } else {
                     try? FileManager.default.removeItem(at: tmp)
@@ -150,14 +150,22 @@ public struct ImageOptimizer: Sendable {
             if !applicable.isEmpty, referencePNG == nil {
                 log.log("reference decode failed for \(input.lastPathComponent); lossy path skipped")
             }
+            // The encoder input is constant too. If preparing fails, each adapter reports it.
+            var lossyCtx = ctx
+            if referencePNG != nil {
+                let png = tmpDir.appendingPathComponent("source-\(UUID().uuidString).png")
+                if (try? ImageDecoder().decodeForEncoder(input, output: png, keepMetadata: !settings.stripMetadata)) != nil {
+                    lossyCtx = ctx.with(preparedSource: png)
+                }
+            }
             // Smallest valid result so far; an encoder that can't beat it at max compression is skipped.
             var bestBytes = found.map(\.bytes).min() ?? originalBytes
             for adapter in applicable {
                 guard let referencePNG else { break }
-                if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: ctx, input: input, bestBytes: bestBytes) {
+                if let c = try await binarySearch(adapter: adapter, referencePNG: referencePNG, target: target, settings: settings, tmpDir: tmpDir, ctx: lossyCtx, input: input, bestBytes: bestBytes) {
                     do {
                         if c.bytes < originalBytes {
-                            try validator.validate(original: p, output: c.url)
+                            try validator.validate(original: p, output: c.url, stripMetadata: settings.stripMetadata)
                             found.append(c)
                             bestBytes = min(bestBytes, c.bytes)
                         } else {
@@ -311,6 +319,9 @@ public struct ImageOptimizer: Sendable {
     {
         let allowLossy = settings.targetScore != nil && !p.needsSpecialHandling
         let cross = (allowLossy && settings.mode == .maximal) ? crossFormatCandidates(for: p, policy: .boundedAugment) : []
+
+        // Every candidate would drop the appended payload, so there is none.
+        if p.hasTrailingData { return ([], []) }
 
         switch p.format {
         case .jpeg:

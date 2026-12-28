@@ -16,6 +16,7 @@ public enum ImageClass: String, Sendable {
 
 public struct ImageProbeResult: Sendable {
     public let format: ImageFormat
+    /// Display dimensions: the EXIF orientation is already applied.
     public let width: Int
     public let height: Int
     /// True when the file has an alpha channel (may still be fully opaque).
@@ -29,9 +30,19 @@ public struct ImageProbeResult: Sendable {
     public let frameCount: Int
     public let isAnimated: Bool
     public let imageClass: ImageClass
+    /// Name of the color profile, if the file reports one.
+    public let profileName: String?
+    public let hasCaptureDate: Bool
+    public let hasGPS: Bool
+    /// Extra image data only the original container carries, by ImageIO type: HDR gain map, depth, portrait matte.
+    public let auxiliaryData: Set<String>
+    /// A JPEG with a payload behind the picture that any rewrite would lose.
+    public let hasTrailingData: Bool
 
     public init(format: ImageFormat, width: Int, height: Int, hasAlpha: Bool, hasTransparency: Bool,
-                bitDepth: Int, colorModel: ColorModel, frameCount: Int, isAnimated: Bool, imageClass: ImageClass) {
+                bitDepth: Int, colorModel: ColorModel, frameCount: Int, isAnimated: Bool, imageClass: ImageClass,
+                profileName: String? = nil, hasCaptureDate: Bool = false, hasGPS: Bool = false,
+                auxiliaryData: Set<String> = [], hasTrailingData: Bool = false) {
         self.format = format
         self.width = width
         self.height = height
@@ -42,11 +53,16 @@ public struct ImageProbeResult: Sendable {
         self.frameCount = frameCount
         self.isAnimated = isAnimated
         self.imageClass = imageClass
+        self.profileName = profileName
+        self.hasCaptureDate = hasCaptureDate
+        self.hasGPS = hasGPS
+        self.auxiliaryData = auxiliaryData
+        self.hasTrailingData = hasTrailingData
     }
 
     /// True for inputs the lossy/metric path must not touch as-is (need conversion or lossless-only).
     public var needsSpecialHandling: Bool {
-        isAnimated || colorModel == .cmyk || bitDepth > 8
+        isAnimated || frameCount > 1 || !auxiliaryData.isEmpty || colorModel == .cmyk || bitDepth > 8
     }
 }
 
@@ -72,12 +88,16 @@ public struct ImageProbe: Sendable {
         }
         let count = CGImageSourceGetCount(source)
         guard count > 0 else { throw ImageProbeError.unreadable(url) }
+        let container = try ContainerCheck.inspect(url)
+        guard container != .truncated else { throw ImageProbeError.unreadable(url) }
 
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         let format = Self.detectFormat(source: source, url: url)
 
-        let width = props[kCGImagePropertyPixelWidth] as? Int ?? 0
-        let height = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let storedWidth = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let storedHeight = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let swapped = Self.swapsDimensions(Self.orientation(of: source))
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
         let bitDepth = props[kCGImagePropertyDepth] as? Int ?? 8
         let hasAlpha = props[kCGImagePropertyHasAlpha] as? Bool ?? false
         let colorModel = Self.colorModel(props[kCGImagePropertyColorModel] as? String)
@@ -89,16 +109,44 @@ public struct ImageProbe: Sendable {
 
         return ImageProbeResult(
             format: format,
-            width: width,
-            height: height,
+            width: swapped ? storedHeight : storedWidth,
+            height: swapped ? storedWidth : storedHeight,
             hasAlpha: hasAlpha,
             hasTransparency: hasAlpha && scan.hasTransparency,
             bitDepth: bitDepth,
             colorModel: colorModel,
             frameCount: count,
             isAnimated: isAnimated,
-            imageClass: scan.imageClass
+            imageClass: scan.imageClass,
+            profileName: props[kCGImagePropertyProfileName] as? String,
+            hasCaptureDate: exif?[kCGImagePropertyExifDateTimeOriginal] != nil,
+            hasGPS: props[kCGImagePropertyGPSDictionary] != nil,
+            auxiliaryData: Self.auxiliaryData(of: source),
+            hasTrailingData: container == .trailingData
         )
+    }
+
+    private static func auxiliaryData(of source: CGImageSource) -> Set<String> {
+        let types = [
+            kCGImageAuxiliaryDataTypeHDRGainMap, kCGImageAuxiliaryDataTypeISOGainMap,
+            kCGImageAuxiliaryDataTypeDepth, kCGImageAuxiliaryDataTypeDisparity,
+            kCGImageAuxiliaryDataTypePortraitEffectsMatte,
+        ]
+        return Set(types.filter { CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, $0) != nil }.map { $0 as String })
+    }
+
+    /// EXIF orientation (1...8) of the first image; 1 when absent or unreadable.
+    static func orientation(of source: CGImageSource) -> Int {
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return props?[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    static func orientation(of url: URL) -> Int {
+        CGImageSourceCreateWithURL(url as CFURL, nil).map { orientation(of: $0) } ?? 1
+    }
+
+    static func swapsDimensions(_ orientation: Int) -> Bool {
+        (5...8).contains(orientation)
     }
 
     private static func detectFormat(source: CGImageSource, url: URL) -> ImageFormat {

@@ -22,19 +22,18 @@ public struct AvifAdapter: EncoderAdapter {
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard let quality else { throw EncoderError.unsupportedQuality }
         let binary = try context.engines.require("avifenc")
-        let png = output.deletingLastPathComponent().appendingPathComponent("src-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: png) }
-        try decoder.decodeToSRGBPNG(input, output: png)
-
-        let args = [
-            "-q", "\(quality)",
-            "-s", "6",
-            "-d", "10",
-            "-y", keepFullChroma ? "444" : "420",
-            "-j", "1",
-            png.path, output.path,
-        ]
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        let result = try await context.withSourcePNG(for: input, beside: output, decoder: decoder) { png in
+            var args = [
+                "-q", "\(quality)",
+                "-s", "6",
+                "-d", "10",
+                "-y", keepFullChroma ? "444" : "420",
+                "-j", "1",
+                png.path, output.path,
+            ]
+            if context.stripMetadata { args = ["--ignore-exif", "--ignore-xmp"] + args }
+            return try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        }
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
         }

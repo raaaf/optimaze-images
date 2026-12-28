@@ -16,7 +16,8 @@ public struct JpegtranAdapter: EncoderAdapter {
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard quality == nil else { throw EncoderError.unsupportedQuality }
         let binary = try context.engines.require("jpegtran")
-        // -copy all keeps ICC/EXIF (color fidelity + orientation); strip drops everything but ICC.
+        // -copy all keeps ICC/EXIF (color fidelity + orientation); strip drops everything but ICC
+        // (the orientation tag is put back afterwards).
         let copy = context.stripMetadata ? "icc" : "all"
         let args = [
             "-optimize",
@@ -29,5 +30,6 @@ public struct JpegtranAdapter: EncoderAdapter {
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
         }
+        if context.stripMetadata { try ImageMetadata.restoreOrientation(of: input, in: output) }
     }
 }

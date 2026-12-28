@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lossy WebP via libwebp's `cwebp`. Decodes the source to sRGB PNG first for uniform input.
+/// Lossy WebP via libwebp's `cwebp`. Decodes the source to PNG first for uniform input.
 public struct WebpAdapter: EncoderAdapter {
     public let id: EncoderID = .cwebp
     public let outputFormat: ImageFormat = .webp
@@ -18,13 +18,12 @@ public struct WebpAdapter: EncoderAdapter {
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard let quality else { throw EncoderError.unsupportedQuality }
         let binary = try context.engines.require("cwebp")
-        let png = output.deletingLastPathComponent().appendingPathComponent("src-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: png) }
-        try decoder.decodeToSRGBPNG(input, output: png)
-
-        let args = ["-q", "\(quality)", "-m", "6", "-alpha_q", "100", "-quiet",
-                    png.path, "-o", output.path]
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        let result = try await context.withSourcePNG(for: input, beside: output, decoder: decoder) { png in
+            let args = ["-q", "\(quality)", "-m", "6", "-alpha_q", "100", "-quiet",
+                        "-metadata", context.stripMetadata ? "icc" : "all",
+                        png.path, "-o", output.path]
+            return try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        }
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
         }

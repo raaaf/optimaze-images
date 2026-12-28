@@ -1,7 +1,8 @@
 import Foundation
+import ImageIO
 
 /// Lossy JPEG via mozjpeg's `cjpeg` (trellis quantization). `cjpeg` takes pixel input, so the
-/// source is first decoded to an sRGB PNG (also normalizing color space).
+/// source is first decoded to an upright PNG in its own RGB color space.
 ///
 /// `keepFullChroma` forces 4:4:4 subsampling, which the optimizer enables for graphics/text where
 /// 4:2:0 would smear color edges that SSIMULACRA2 underweights.
@@ -26,19 +27,20 @@ public struct MozjpegAdapter: EncoderAdapter {
         guard let quality else { throw EncoderError.unsupportedQuality }
         let binary = try context.engines.require("cjpeg")
 
-        // Decode to a normalized sRGB PNG that cjpeg can read.
-        let pngInput = output.deletingLastPathComponent()
-            .appendingPathComponent("src-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: pngInput) }
-        try decoder.decodeToSRGBPNG(input, output: pngInput)
-
-        var args = ["-quality", "\(quality)", "-optimize", "-progressive"]
-        if keepFullChroma { args += ["-sample", "1x1"] }
-        args += ["-outfile", output.path, pngInput.path]
-
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        // cjpeg reads the upright PNG and takes over its ICC profile, but no other metadata.
+        let result = try await context.withSourcePNG(for: input, beside: output, decoder: decoder) { png in
+            var args = ["-quality", "\(quality)", "-optimize", "-progressive"]
+            if keepFullChroma { args += ["-sample", "1x1"] }
+            args += ["-outfile", output.path, png.path]
+            return try await context.runner.run(binary, arguments: args, timeout: context.timeout)
+        }
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
+        }
+        if !context.stripMetadata,
+           let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+           let metadata = ImageMetadata.upright(from: source) {
+            try ImageMetadata.rewrite(output, metadata: metadata, merge: true)
         }
     }
 }
