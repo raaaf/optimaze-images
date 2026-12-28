@@ -15,6 +15,10 @@ public struct OxipngAdapter: EncoderAdapter {
 
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard quality == nil else { throw EncoderError.unsupportedQuality }
+        // oxipng strips eXIf, and ImageIO can only add the orientation back as XMP without re-encoding.
+        if context.stripMetadata, ImageProbe.orientation(of: input) != 1 {
+            throw EncoderError.orientationNotPreservable(id)
+        }
         let binary = try context.engines.require("oxipng")
         var args = ["-o", "max", "--threads", "1"]
         // "safe" strips metadata that does not affect rendering, keeping ICC/gamma.
@@ -24,6 +28,5 @@ public struct OxipngAdapter: EncoderAdapter {
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
         }
-        if context.stripMetadata { try ImageMetadata.restoreOrientation(of: input, in: output) }
     }
 }

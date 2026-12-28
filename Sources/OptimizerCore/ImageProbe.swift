@@ -36,11 +36,13 @@ public struct ImageProbeResult: Sendable {
     public let hasGPS: Bool
     /// Extra image data only the original container carries, by ImageIO type: HDR gain map, depth, portrait matte.
     public let auxiliaryData: Set<String>
+    /// A JPEG with a payload behind the picture that any rewrite would lose.
+    public let hasTrailingData: Bool
 
     public init(format: ImageFormat, width: Int, height: Int, hasAlpha: Bool, hasTransparency: Bool,
                 bitDepth: Int, colorModel: ColorModel, frameCount: Int, isAnimated: Bool, imageClass: ImageClass,
                 profileName: String? = nil, hasCaptureDate: Bool = false, hasGPS: Bool = false,
-                auxiliaryData: Set<String> = []) {
+                auxiliaryData: Set<String> = [], hasTrailingData: Bool = false) {
         self.format = format
         self.width = width
         self.height = height
@@ -55,6 +57,7 @@ public struct ImageProbeResult: Sendable {
         self.hasCaptureDate = hasCaptureDate
         self.hasGPS = hasGPS
         self.auxiliaryData = auxiliaryData
+        self.hasTrailingData = hasTrailingData
     }
 
     /// True for inputs the lossy/metric path must not touch as-is (need conversion or lossless-only).
@@ -85,6 +88,8 @@ public struct ImageProbe: Sendable {
         }
         let count = CGImageSourceGetCount(source)
         guard count > 0 else { throw ImageProbeError.unreadable(url) }
+        let container = try ContainerCheck.inspect(url)
+        guard container != .truncated else { throw ImageProbeError.unreadable(url) }
 
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
         let format = Self.detectFormat(source: source, url: url)
@@ -116,7 +121,8 @@ public struct ImageProbe: Sendable {
             profileName: props[kCGImagePropertyProfileName] as? String,
             hasCaptureDate: exif?[kCGImagePropertyExifDateTimeOriginal] != nil,
             hasGPS: props[kCGImagePropertyGPSDictionary] != nil,
-            auxiliaryData: Self.auxiliaryData(of: source)
+            auxiliaryData: Self.auxiliaryData(of: source),
+            hasTrailingData: container == .trailingData
         )
     }
 

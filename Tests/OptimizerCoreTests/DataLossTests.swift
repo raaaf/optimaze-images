@@ -144,21 +144,24 @@ struct DataLossTests {
         #expect(try orientation(out) == 6)
         #expect(try !hasGPS(out))
         #expect(try captureDate(out) == nil)
+        let tiff = try #require(try jpegExif(out))        // browsers ignore an orientation kept in XMP
+        #expect(ifd0(tiff)[0x0112] == 6)
+        #expect(ifd0(tiff)[0x8825] == nil)
         #expect(try ImageProbe().probe(out).width == 240)
         #expect(try image(out).dataProvider?.data == image(input).dataProvider?.data)
     }
 
-    @Test("oxipng with stripping keeps the orientation of a PNG")
+    @Test("oxipng with stripping yields no candidate for an oriented PNG (orientation would end up in XMP)")
     func orientationStrippedPNG() async throws {
         let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
         let input = dir.appendingPathComponent("a.png")
         try write(input, type: "public.png", orientation: 3)
         let out = dir.appendingPathComponent("o.png")
 
-        try await OxipngAdapter().encode(input: input, quality: nil, output: out, context: context(strip: true))
-
-        #expect(try orientation(out) == 3)
-        #expect(try !hasGPS(out))
+        await #expect(throws: EncoderError.self) {
+            try await OxipngAdapter().encode(input: input, quality: nil, output: out, context: context(strip: true))
+        }
+        #expect(!FileManager.default.fileExists(atPath: out.path))
     }
 
     @Test("pngquant output of an oriented PNG is upright")
@@ -350,5 +353,221 @@ struct DataLossTests {
 
         #expect(final.lastPathComponent == "photo.jpg")
         #expect(!FileManager.default.fileExists(atPath: original.path))
+    }
+
+    // MARK: - truncated input
+
+    @Test("A truncated file is never written back",
+          arguments: [("public.heic", "heic"), ("public.jpeg", "jpg"), ("public.png", "png"),
+                      ("public.avif", "avif"), ("public.tiff", "tif"), ("com.compuserve.gif", "gif")],
+          [60, 99])
+    func truncatedKept(format: (type: String, ext: String), percent: Int) async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let input = dir.appendingPathComponent("a.\(format.ext)")
+        try write(input, type: format.type)
+        _ = try ImageProbe().probe(input)                 // the complete file is accepted
+        let full = try Data(contentsOf: input)
+        try full.prefix(full.count * percent / 100).write(to: input)
+        let before = try Data(contentsOf: input)
+
+        #expect(throws: ImageProbeError.self) { try ImageProbe().probe(input) }
+        _ = try? await ImageOptimizer(context: context()).optimize(
+            input: input, destination: .overwrite, settings: OptimizeSettings(targetScore: 70))
+
+        #expect(try Data(contentsOf: input) == before)
+    }
+
+    @Test("A truncated animation or a TIFF with the directory first or a cut profile is rejected")
+    func truncatedDecodable() throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let gif = dir.appendingPathComponent("a.gif")
+        let dest = try #require(CGImageDestinationCreateWithURL(gif as CFURL, "com.compuserve.gif" as CFString, 4, nil))
+        for _ in 0..<4 { CGImageDestinationAddImage(dest, try makeImage(width: 200, height: 200), nil) }
+        try #require(CGImageDestinationFinalize(dest))
+
+        // Little-endian 200x200 gray TIFF with one strip behind the directory, then an optional ICC profile.
+        func grayTIFF(_ name: String, profile: Data = Data()) throws -> URL {
+            var tiff = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0])
+            func u16(_ v: Int) { tiff.append(contentsOf: [UInt8(v & 255), UInt8(v >> 8 & 255)]) }
+            func u32(_ v: Int) { u16(v & 0xFFFF); u16(v >> 16) }
+            let count = profile.isEmpty ? 9 : 10
+            let strip = 8 + 2 + count * 12 + 4
+            var tags = [(256, 3, 1, 200), (257, 3, 1, 200), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1),
+                        (273, 4, 1, strip), (277, 3, 1, 1), (278, 3, 1, 200), (279, 4, 1, 40_000)]
+            if !profile.isEmpty { tags.append((34675, 7, profile.count, strip + 40_000)) }
+            u16(tags.count)
+            for (tag, type, values, value) in tags { u16(tag); u16(type); u32(values); u32(value) }
+            u32(0)
+            tiff.append(Data(repeating: 90, count: 40_000))
+            tiff.append(profile)
+            let url = dir.appendingPathComponent(name)
+            try tiff.write(to: url)
+            return url
+        }
+        let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3)?.copyICCData()) as Data
+        let first = try grayTIFF("b.tif")
+        let profiled = try grayTIFF("c.tif", profile: p3)
+
+        // The last cut ends inside the profile: strip and directory are whole.
+        for (file, cut) in [(gif, nil), (first, nil), (profiled, 200 as Int?)] {
+            _ = try ImageProbe().probe(file)
+            let full = try Data(contentsOf: file)
+            try full.prefix(cut.map { full.count - $0 } ?? full.count * 95 / 100).write(to: file)
+            #expect(throws: ImageProbeError.self, "\(file.lastPathComponent)") { try ImageProbe().probe(file) }
+        }
+    }
+
+    // MARK: - trailing payload
+
+    @Test("A JPEG with appended data is left untouched, zero padding does not count",
+          arguments: [(Data("ftypmp42 motion video".utf8), false), (Data(count: 64), true)])
+    func trailingPayload(tail: Data, optimizes: Bool) async throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let input = dir.appendingPathComponent("a.jpg")
+        let dest = try #require(CGImageDestinationCreateWithURL(input as CFURL, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, try makeImage(), [
+            kCGImageDestinationLossyCompressionQuality: 0.97,
+            kCGImageDestinationEmbedThumbnail: true,      // has its own end marker inside APP1
+        ] as CFDictionary)
+        try #require(CGImageDestinationFinalize(dest))
+        let before = try Data(contentsOf: input) + tail
+        try before.write(to: input)
+
+        let outcome = try await ImageOptimizer(context: context()).optimize(
+            input: input, destination: .overwrite, settings: OptimizeSettings(targetScore: 70))
+
+        #expect(outcome.didImprove == optimizes)
+        #expect((try Data(contentsOf: input) == before) == !optimizes)
+    }
+
+    // MARK: - parallel jobs and folder output
+
+    @Test("Parallel format changes sharing one stem all survive")
+    func writerParallel() throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let jobs = 8
+        var lost = 0
+        for round in 0..<50 {
+            let sub = dir.appendingPathComponent("r\(round)")
+            try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+            for i in 0..<jobs {
+                try Data("original".utf8).write(to: sub.appendingPathComponent("photo.e\(i)"))
+                try Data("result \(i)".utf8).write(to: sub.appendingPathComponent("t\(i).tmp"))
+            }
+            // All threads leave the gate together, so they race for the same free name.
+            let gate = NSCondition(), done = DispatchGroup()
+            nonisolated(unsafe) var waiting = 0
+            for i in 0..<jobs {
+                done.enter()
+                Thread.detachNewThread {
+                    gate.lock()
+                    waiting += 1
+                    if waiting == jobs { gate.broadcast() }
+                    while waiting < jobs { gate.wait() }
+                    gate.unlock()
+                    _ = try? OutputWriter().write(
+                        optimizedTemp: sub.appendingPathComponent("t\(i).tmp"),
+                        original: sub.appendingPathComponent("photo.e\(i)"),
+                        outputExtension: "jpg", destination: .overwrite)
+                    done.leave()
+                }
+            }
+            done.wait()
+            let results = try FileManager.default.contentsOfDirectory(atPath: sub.path)
+                .filter { $0.hasSuffix(".jpg") }
+                .map { try String(contentsOf: sub.appendingPathComponent($0), encoding: .utf8) }
+            lost += jobs - Set(results).count
+        }
+        #expect(lost == 0)
+    }
+
+    @Test("Without exclusive rename, one of many callers gets the name and keeps its content")
+    func claimExclusive() throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let jobs = 8
+        var wrong = 0
+        for round in 0..<50 {
+            let dest = dir.appendingPathComponent("r\(round).avif")
+            let temps = (0..<jobs).map { dir.appendingPathComponent("r\(round)-\($0).tmp") }
+            for (i, temp) in temps.enumerated() { try Data("result \(i)".utf8).write(to: temp) }
+            // All threads leave the gate together, so they race for the same name.
+            let gate = NSCondition(), lock = NSLock(), done = DispatchGroup()
+            nonisolated(unsafe) var waiting = 0
+            nonisolated(unsafe) var winners: [Int] = []
+            nonisolated(unsafe) var refused = 0
+            for i in 0..<jobs {
+                done.enter()
+                Thread.detachNewThread {
+                    gate.lock()
+                    waiting += 1
+                    if waiting == jobs { gate.broadcast() }
+                    while waiting < jobs { gate.wait() }
+                    gate.unlock()
+                    let claimed = try? OutputWriter().claimAndRename(temps[i], to: dest)
+                    lock.withLock {
+                        if claimed == true { winners.append(i) }
+                        if claimed == false { refused += 1 }
+                    }
+                    done.leave()
+                }
+            }
+            done.wait()
+            let content = try String(contentsOf: dest, encoding: .utf8)
+            if winners.count != 1 || refused != jobs - 1 || content != "result \(winners.first ?? -1)" { wrong += 1 }
+        }
+        #expect(wrong == 0)
+    }
+
+    @Test("Folder output never replaces a file with the same name")
+    func folderCollision() throws {
+        let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let out = dir.appendingPathComponent("out")
+        var results: [URL] = []
+        for source in ["a", "b", "out"] {                  // the last one lives in the output folder
+            let sub = dir.appendingPathComponent(source)
+            try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+            let original = sub.appendingPathComponent("IMG_1.jpg")
+            if source != "out" { try Data("original".utf8).write(to: original) }
+            let temp = dir.appendingPathComponent("t.tmp")
+            try Data("from \(source)".utf8).write(to: temp)
+            results.append(try OutputWriter().write(
+                optimizedTemp: temp, original: source == "out" ? results[0] : original,
+                outputExtension: "jpg", destination: .folder(out)))
+        }
+
+        #expect(try results.map { try String(contentsOf: $0, encoding: .utf8) } == ["from a", "from b", "from out"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).count == 3)
+    }
+
+    // MARK: - raw container access
+
+    /// TIFF block of the Exif APP1 segment, walking the header segments by length.
+    private func jpegExif(_ url: URL) throws -> [UInt8]? {
+        let b = [UInt8](try Data(contentsOf: url))
+        var i = 2
+        while i + 4 <= b.count, b[i] == 0xFF, b[i + 1] != 0xDA {
+            let length = Int(b[i + 2]) << 8 | Int(b[i + 3])
+            if b[i + 1] == 0xE1, Array(b[(i + 4)..<(i + 10)]) == Array("Exif\0\0".utf8) {
+                return Array(b[(i + 10)..<(i + 2 + length)])
+            }
+            i += 2 + length
+        }
+        return nil
+    }
+
+    /// Tag to inline value of a TIFF block's first directory.
+    private func ifd0(_ t: [UInt8]) -> [Int: Int] {
+        let little = t.first == 0x49
+        func number(_ at: Int, _ size: Int) -> Int {
+            let bytes = Array(t[at..<(at + size)])
+            return (little ? bytes.reversed() : bytes).reduce(0) { $0 << 8 | Int($1) }
+        }
+        let start = number(4, 4)
+        var tags: [Int: Int] = [:]
+        for n in 0..<number(start, 2) {
+            let entry = start + 2 + n * 12
+            tags[number(entry, 2)] = number(entry + 8, number(entry + 2, 2) == 3 ? 2 : 4)
+        }
+        return tags
     }
 }

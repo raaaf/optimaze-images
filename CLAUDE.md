@@ -37,7 +37,8 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
 - Validate before writing: decodable, dimensions preserved, real transparency preserved.
 - Overwrite is atomic (temp → validate → `replaceItemAt`).
 - Keep ICC always and EXIF/GPS/date unless stripping is opted in; output stays upright. A candidate that loses them is rejected.
-- A format change never clobbers an existing file (`name-2.ext`, ...).
+- In overwrite and folder mode a new name never clobbers a file (`name-2.ext`, exclusive claim, staged in the destination).
+- Truncated files (`ContainerCheck`; ImageIO accepts them) and JPEGs with appended data are never rewritten.
 - Lossy/metric path is skipped for animated, multi-image, HDR gain map/depth, CMYK, and >8-bit inputs; outputs never have fewer frames.
 - SVG (oxvg) is never overwritten in place — its semantic changes can't be byte-verified as
   visually identical, so overwrite is downgraded to a sibling copy.

@@ -67,6 +67,8 @@ public enum EncoderError: Error, Sendable, CustomStringConvertible {
     /// The encoder ran but could not produce a smaller result at the requested quality
     /// (e.g. pngquant exit 99). Distinct from a real failure so diagnostics stay clear.
     case qualityTooLow(EncoderID)
+    /// Stripping would leave the orientation in a form browsers ignore.
+    case orientationNotPreservable(EncoderID)
 
     public var description: String {
         switch self {
@@ -76,6 +78,8 @@ public enum EncoderError: Error, Sendable, CustomStringConvertible {
             "Encoder \(id.rawValue) failed (exit \(code)): \(stderr)"
         case .qualityTooLow(let id):
             "Encoder \(id.rawValue): quality too low to produce a smaller file (no result)."
+        case .orientationNotPreservable(let id):
+            "Encoder \(id.rawValue): cannot strip metadata and keep the orientation."
         }
     }
 }

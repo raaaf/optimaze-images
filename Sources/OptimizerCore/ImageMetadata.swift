@@ -17,7 +17,7 @@ enum ImageMetadata {
         return metadata
     }
 
-    /// Rewrites the metadata of a JPEG or PNG without re-encoding its pixels. The ICC profile stays.
+    /// Rewrites the metadata of a JPEG without re-encoding its pixels. The ICC profile stays.
     static func rewrite(_ file: URL, metadata: CGImageMetadata, merge: Bool) throws {
         // An encoder that wrote nothing is left for the caller's size check to report.
         guard FileManager.default.fileExists(atPath: file.path) else { return }
@@ -37,7 +37,7 @@ enum ImageMetadata {
         _ = try FileManager.default.replaceItemAt(file, withItemAt: temp)
     }
 
-    /// Re-adds the orientation tag a stripping lossless encoder removed (nothing else comes back).
+    /// Re-adds the orientation tag stripping jpegtran removed (nothing else comes back).
     static func restoreOrientation(of input: URL, in output: URL) throws {
         let orientation = ImageProbe.orientation(of: input)
         guard orientation != 1 else { return }

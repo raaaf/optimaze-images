@@ -80,7 +80,7 @@ deferred distribution task (binaries are arm64-only).
 
 ## Status
 
-Non-sandboxed, personal-use tool (32 tests green). Inputs: JPEG, PNG, GIF, SVG, HEIC, TIFF, WebP,
+Non-sandboxed, personal-use tool. Inputs: JPEG, PNG, GIF, SVG, HEIC, TIFF, WebP,
 AVIF, JXL. Folder watching included. Deferred: jpegli, universal2 binaries, SVG render-based
 verification. See `docs/plans/` and `Engines/MANIFEST.md`.
 

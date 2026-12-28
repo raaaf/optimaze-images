@@ -320,6 +320,9 @@ public struct ImageOptimizer: Sendable {
         let allowLossy = settings.targetScore != nil && !p.needsSpecialHandling
         let cross = (allowLossy && settings.mode == .maximal) ? crossFormatCandidates(for: p, policy: .boundedAugment) : []
 
+        // Every candidate would drop the appended payload, so there is none.
+        if p.hasTrailingData { return ([], []) }
+
         switch p.format {
         case .jpeg:
             let lossy = allowLossy
