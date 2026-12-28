@@ -34,10 +34,9 @@ public struct OutputWriter: Sendable {
                 let result = try fm.replaceItemAt(original, withItemAt: optimizedTemp)
                 return (result as URL?) ?? original
             } else {
-                // Format changed: write next to the original with the new extension, drop the old file.
-                let dest = original.deletingPathExtension().appendingPathExtension(outputExtension)
-                try replace(at: dest, with: optimizedTemp, fm: fm)
-                if dest != original { try? fm.removeItem(at: original) }
+                // Format changed: write next to the original under a free name, then drop the old file.
+                let dest = try moveToFreeName(optimizedTemp, beside: original, extension: outputExtension, fm: fm)
+                try? fm.removeItem(at: original)
                 return dest
             }
 
@@ -57,6 +56,24 @@ public struct OutputWriter: Sendable {
             let dest = folder.appendingPathComponent("\(name).\(outputExtension)")
             try replace(at: dest, with: optimizedTemp, fm: fm)
             return dest
+        }
+    }
+
+    /// Moves `temp` to `name.ext`, else `name-2.ext`, `name-3.ext`, ... `moveItem` fails when the
+    /// target exists, so no existing file is replaced and there is no check-then-act gap.
+    private func moveToFreeName(_ temp: URL, beside original: URL, extension ext: String, fm: FileManager) throws -> URL {
+        let stem = original.deletingPathExtension()
+        var dest = stem.appendingPathExtension(ext)
+        var number = 2
+        while true {
+            do {
+                try fm.moveItem(at: temp, to: dest)
+                return dest
+            } catch CocoaError.fileWriteFileExists {
+                dest = stem.deletingLastPathComponent()
+                    .appendingPathComponent("\(stem.lastPathComponent)-\(number).\(ext)")
+                number += 1
+            }
         }
     }
 

@@ -8,17 +8,42 @@ public struct EncodeContext: Sendable {
     /// When true, lossless adapters strip non-essential metadata (EXIF, comments). ICC is kept
     /// for color fidelity regardless.
     public let stripMetadata: Bool
+    /// Encoder input PNG prepared once per job; adapters decode their own when nil.
+    let preparedSource: URL?
 
     public init(runner: ProcessRunner, engines: EngineLocator, timeout: Duration = .seconds(120), stripMetadata: Bool = false) {
+        self.init(runner: runner, engines: engines, timeout: timeout,
+                  stripMetadata: stripMetadata, preparedSource: nil)
+    }
+
+    private init(runner: ProcessRunner, engines: EngineLocator, timeout: Duration,
+                 stripMetadata: Bool, preparedSource: URL?) {
         self.runner = runner
         self.engines = engines
         self.timeout = timeout
         self.stripMetadata = stripMetadata
+        self.preparedSource = preparedSource
     }
 
     /// Returns a copy with `stripMetadata` overridden.
     public func with(stripMetadata: Bool) -> EncodeContext {
-        EncodeContext(runner: runner, engines: engines, timeout: timeout, stripMetadata: stripMetadata)
+        EncodeContext(runner: runner, engines: engines, timeout: timeout,
+                      stripMetadata: stripMetadata, preparedSource: preparedSource)
+    }
+
+    func with(preparedSource: URL?) -> EncodeContext {
+        EncodeContext(runner: runner, engines: engines, timeout: timeout,
+                      stripMetadata: stripMetadata, preparedSource: preparedSource)
+    }
+
+    /// Runs `body` with the upright encoder input PNG for `input`.
+    func withSourcePNG<T>(for input: URL, beside output: URL, decoder: ImageDecoder,
+                          _ body: (URL) async throws -> T) async throws -> T {
+        if let preparedSource { return try await body(preparedSource) }
+        let png = output.deletingLastPathComponent().appendingPathComponent("src-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: png) }
+        try decoder.decodeForEncoder(input, output: png, keepMetadata: !stripMetadata)
+        return try await body(png)
     }
 }
 

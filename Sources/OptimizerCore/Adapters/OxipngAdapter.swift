@@ -24,5 +24,6 @@ public struct OxipngAdapter: EncoderAdapter {
         guard result.exitCode == 0 else {
             throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
         }
+        if context.stripMetadata { try ImageMetadata.restoreOrientation(of: input, in: output) }
     }
 }

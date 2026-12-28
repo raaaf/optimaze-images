@@ -36,8 +36,9 @@ Full design: `docs/plans/2026-06-08-image-optimizer.md`. Engine details: `Engine
 - Never produce a larger file; if nothing is smaller, leave the original untouched.
 - Validate before writing: decodable, dimensions preserved, real transparency preserved.
 - Overwrite is atomic (temp → validate → `replaceItemAt`).
-- Keep the ICC profile by default (color fidelity); only strip other metadata on opt-in.
-- Lossy/metric path is skipped for animated, CMYK, and >8-bit inputs.
+- Keep ICC always and EXIF/GPS/date unless stripping is opted in; output stays upright. A candidate that loses them is rejected.
+- A format change never clobbers an existing file (`name-2.ext`, ...).
+- Lossy/metric path is skipped for animated, multi-image, HDR gain map/depth, CMYK, and >8-bit inputs; outputs never have fewer frames.
 - SVG (oxvg) is never overwritten in place — its semantic changes can't be byte-verified as
   visually identical, so overwrite is downgraded to a sibling copy.
 
@@ -65,6 +66,6 @@ format via the competition, since no same-format re-encoder is bundled).
   from your own brew/cargo.
 - `ImageProbe` photo/graphic classifier counts premultiplied RGB — only a heuristic for encoder
   preselection, not correctness.
-- Modern-formats + overwrite + format change replaces the new-extension file then deletes the original
+- Modern-formats + overwrite + format change writes the new file then deletes the original
   (a two-step window); the same-format overwrite path is atomic.
 - Output folder is stored as a plain path, not a security-scoped bookmark (fine while non-sandboxed).
