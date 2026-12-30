@@ -12,11 +12,6 @@ public struct EngineLocator: Sendable {
         self.searchPaths = searchPaths
     }
 
-    /// Locator for the app bundle's `Resources/bin`.
-    public static func bundle(resourceURL: URL) -> EngineLocator {
-        EngineLocator(searchPaths: [resourceURL.appendingPathComponent("bin", isDirectory: true)])
-    }
-
     public func url(for name: String) -> URL? {
         for dir in searchPaths {
             let candidate = dir.appendingPathComponent(name)

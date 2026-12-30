@@ -11,8 +11,7 @@ final class FakeProcessRunner: ProcessRunner, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var invocations: [Invocation] = []
 
-    /// Returns a result for a given executable name. Optionally writes bytes to the path that
-    /// follows `writeOutputAfterFlag` in the arguments (mimicking an encoder writing a file).
+    /// Returns a result for a given executable name.
     var handler: (@Sendable (URL, [String]) -> ProcessResult)?
 
     init(handler: (@Sendable (URL, [String]) -> ProcessResult)? = nil) {

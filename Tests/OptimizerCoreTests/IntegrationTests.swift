@@ -6,7 +6,6 @@ import Testing
 @testable import OptimizerCore
 
 /// End-to-end tests that drive the REAL bundled binaries in Engines/bin.
-/// They self-skip when the binaries are not present (e.g. CI without `fetch-binaries.sh`).
 @Suite("Integration, real binaries")
 struct IntegrationTests {
 
@@ -30,7 +29,7 @@ struct IntegrationTests {
 
     /// Writes a structured 256x256 JPEG via ImageIO (baseline, non-optimized) so jpegtran can
     /// still improve it. `quality` is 0...100.
-    private func makeTestJPEG(quality: Int, at output: URL, context: EncodeContext) async throws {
+    private func makeTestJPEG(quality: Int, at output: URL) throws {
         let w = 256, h = 256
         let bytesPerRow = w * 4
         var pixels = [UInt8](repeating: 0, count: bytesPerRow * h)
@@ -70,7 +69,7 @@ struct IntegrationTests {
         let context = EncodeContext(runner: SystemProcessRunner(), engines: locator())
         let original = tmp.appendingPathComponent("orig.jpg")
         let optimized = tmp.appendingPathComponent("orig.min.jpg")
-        try await makeTestJPEG(quality: 92, at: original, context: context)
+        try makeTestJPEG(quality: 92, at: original)
 
         let optimizer = LosslessOptimizer(adapter: JpegtranAdapter(), context: context)
         let result = try await optimizer.optimize(input: original, output: optimized)
@@ -79,7 +78,8 @@ struct IntegrationTests {
         #expect(result.optimizedBytes < result.originalBytes)
 
         let metric = MetricService(context: context)
-        let score = try await metric.score(reference: original, distorted: optimized)
+        let refPNG = try metric.decodeReference(original, into: tmp)
+        let score = try await metric.score(referencePNG: refPNG, distorted: optimized)
         #expect(score > 99.0)   // lossless re-encode must be visually identical
     }
 
@@ -96,11 +96,12 @@ struct IntegrationTests {
         let context = EncodeContext(runner: SystemProcessRunner(), engines: locator())
         let reference = tmp.appendingPathComponent("ref.jpg")
         let lowQuality = tmp.appendingPathComponent("low.jpg")
-        try await makeTestJPEG(quality: 95, at: reference, context: context)
-        try await makeTestJPEG(quality: 35, at: lowQuality, context: context)
+        try makeTestJPEG(quality: 95, at: reference)
+        try makeTestJPEG(quality: 35, at: lowQuality)
 
         let metric = MetricService(context: context)
-        let score = try await metric.score(reference: reference, distorted: lowQuality)
+        let refPNG = try metric.decodeReference(reference, into: tmp)
+        let score = try await metric.score(referencePNG: refPNG, distorted: lowQuality)
         #expect(score < 90.0)   // q35 is clearly not visually lossless
         #expect(score > 30.0)   // but still recognizably the same image
     }

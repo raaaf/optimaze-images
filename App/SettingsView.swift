@@ -3,7 +3,6 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(SettingsKey.qualityPreset) private var qualityPreset = QualityPreset.recommended.rawValue
     @AppStorage(SettingsKey.outputMode) private var outputMode = OutputMode.overwrite.rawValue
-    @AppStorage(SettingsKey.suffix) private var suffix = "min"
     @AppStorage(SettingsKey.outputFolder) private var folderPath = ""
     @AppStorage(SettingsKey.modernFormats) private var modernFormats = false
     @AppStorage(SettingsKey.stripMetadata) private var stripMetadata = false

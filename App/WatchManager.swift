@@ -23,7 +23,6 @@ final class WatchManager {
             enabled ? startAll() : stopAll()
         }
     }
-    private(set) var lastActivity: String?
 
     private var monitors: [String: any FolderMonitoring] = [:]
     private var resolvedFolder: [String: String] = [:]  // folder path -> symlink-resolved path
@@ -156,13 +155,11 @@ final class WatchManager {
             seen.insert(fileKey(url))
             if outcome.didImprove {
                 let saved = Int((outcome.savings * 100).rounded())
-                lastActivity = "\(url.lastPathComponent) −\(saved)%"
                 NotificationManager.notify(title: "Automatisch verkleinert",
                                            body: "\(url.lastPathComponent) (−\(saved)%)")
             }
         } catch {
             // Datei bleibt unveraendert; nichts wird zerstoert (Optimizer validiert vor dem Schreiben).
-            lastActivity = "\(url.lastPathComponent): nicht verarbeitet"
         }
     }
 

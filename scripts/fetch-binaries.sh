@@ -2,10 +2,6 @@
 #
 # Assembles the engine binaries into Engines/bin.
 #
-# Phase 0 scope: ssimulacra2_rs + oxipng (built via cargo) and jpegtran/cjpeg (copied from a
-# Homebrew mozjpeg install). Universal2 + standalone dylib bundling is a later (distribution)
-# concern; for local development on this machine the Homebrew dylib paths resolve fine.
-#
 # Re-run any time; it is idempotent and skips work that is already done unless FORCE=1.
 
 set -euo pipefail
@@ -92,16 +88,12 @@ copy_brew() {
 
 # jpeg-turbo (lossless re-optimize)
 copy_brew "jpegtran"
-# mozjpeg cjpeg (keg-only): trellis-quantized lossy JPEG for Phase 2. Overwrites the
-# jpeg-turbo cjpeg with the better mozjpeg one.
+# mozjpeg cjpeg (keg-only): trellis-quantized lossy JPEG for Phase 2.
 copy_path "/opt/homebrew/opt/mozjpeg/bin/cjpeg" "cjpeg"
-# WebP / AVIF / JXL (encoders + decoders for the metric)
+# WebP / AVIF / JXL (encoders)
 copy_brew "cwebp"
-copy_brew "dwebp"
 copy_brew "avifenc"
-copy_brew "avifdec"
 copy_brew "cjxl"
-copy_brew "djxl"
 # Lossy PNG, GIF
 copy_brew "pngquant"
 copy_brew "gifsicle"

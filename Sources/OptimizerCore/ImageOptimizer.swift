@@ -31,25 +31,21 @@ public struct OptimizeSettings: Sendable {
 }
 
 public struct OptimizeOutcome: Sendable {
-    public let input: URL
     public let outputURL: URL?
     public let originalBytes: Int
     public let optimizedBytes: Int
     public let usedEncoder: EncoderID?
     public let score: Double?
     public let didImprove: Bool
-    public let probe: ImageProbeResult
 
-    public init(input: URL, outputURL: URL?, originalBytes: Int, optimizedBytes: Int,
-                usedEncoder: EncoderID?, score: Double?, didImprove: Bool, probe: ImageProbeResult) {
-        self.input = input
+    public init(outputURL: URL?, originalBytes: Int, optimizedBytes: Int,
+                usedEncoder: EncoderID?, score: Double?, didImprove: Bool) {
         self.outputURL = outputURL
         self.originalBytes = originalBytes
         self.optimizedBytes = optimizedBytes
         self.usedEncoder = usedEncoder
         self.score = score
         self.didImprove = didImprove
-        self.probe = probe
     }
 
     public var savings: Double {
@@ -181,9 +177,9 @@ public struct ImageOptimizer: Sendable {
 
         guard let winner = found.min(by: { $0.bytes < $1.bytes }) else {
             return OptimizeOutcome(
-                input: input, outputURL: nil,
+                outputURL: nil,
                 originalBytes: originalBytes, optimizedBytes: originalBytes,
-                usedEncoder: nil, score: nil, didImprove: false, probe: p
+                usedEncoder: nil, score: nil, didImprove: false
             )
         }
 
@@ -197,9 +193,9 @@ public struct ImageOptimizer: Sendable {
         log.log("WINNER \(winner.id.rawValue) bytes=\(winner.bytes) score=\(winner.score.map { "\($0)" } ?? "lossless") -> \(finalURL.lastPathComponent)")
 
         return OptimizeOutcome(
-            input: input, outputURL: finalURL,
+            outputURL: finalURL,
             originalBytes: originalBytes, optimizedBytes: winner.bytes,
-            usedEncoder: winner.id, score: winner.score, didImprove: true, probe: p
+            usedEncoder: winner.id, score: winner.score, didImprove: true
         )
     }
 
@@ -207,10 +203,6 @@ public struct ImageOptimizer: Sendable {
     /// smaller and still a valid SVG.
     private func optimizeSVG(input: URL, destination: OutputDestination, ctx: EncodeContext) async throws -> OptimizeOutcome {
         let originalBytes = try fileSize(input)
-        let svgProbe = ImageProbeResult(
-            format: .svg, width: 0, height: 0, hasAlpha: false, hasTransparency: false,
-            bitDepth: 8, colorModel: .unknown, frameCount: 1, isAnimated: false, imageClass: .graphic)
-
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
@@ -223,9 +215,9 @@ public struct ImageOptimizer: Sendable {
         let stillValid = content.contains("<svg") && content.contains("</svg")
 
         guard optimizedBytes > 0, optimizedBytes < originalBytes, stillValid else {
-            return OptimizeOutcome(input: input, outputURL: nil, originalBytes: originalBytes,
+            return OptimizeOutcome(outputURL: nil, originalBytes: originalBytes,
                                    optimizedBytes: originalBytes, usedEncoder: nil, score: nil,
-                                   didImprove: false, probe: svgProbe)
+                                   didImprove: false)
         }
         // SVG optimization (oxvg) can make semantic changes that a byte/parse check cannot verify as
         // visually identical, so we NEVER overwrite the original SVG. Overwrite is downgraded to a
@@ -234,9 +226,9 @@ public struct ImageOptimizer: Sendable {
         let ext = input.pathExtension.isEmpty ? "svg" : input.pathExtension
         let finalURL = try writer.write(optimizedTemp: tmp, original: input, outputExtension: ext, destination: safeDestination)
         log.log("WINNER oxvg bytes=\(optimizedBytes) -> \(finalURL.lastPathComponent)")
-        return OptimizeOutcome(input: input, outputURL: finalURL, originalBytes: originalBytes,
+        return OptimizeOutcome(outputURL: finalURL, originalBytes: originalBytes,
                                optimizedBytes: optimizedBytes, usedEncoder: .oxvg, score: nil,
-                               didImprove: true, probe: svgProbe)
+                               didImprove: true)
     }
 
     /// Smallest quality whose score still meets `target`. Returns the kept best candidate file.
@@ -362,8 +354,7 @@ public struct ImageOptimizer: Sendable {
         switch policy {
         case .fullCompetition:
             var set: [EncoderAdapter] = []
-            // JPEG only when there is no real transparency; a present-but-opaque alpha is safe to drop.
-            if !p.hasTransparency { set.append(MozjpegAdapter(keepFullChroma: graphic)) }
+            set.append(MozjpegAdapter(keepFullChroma: graphic))
             set.append(AvifAdapter(keepFullChroma: graphic))
             set.append(JxlAdapter())
             set.append(WebpAdapter())

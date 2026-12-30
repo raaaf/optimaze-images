@@ -12,9 +12,9 @@ These are build artifacts and are gitignored; re-run the script to recreate them
 | jpegtran | jpeg-turbo 3.1.4.1 | Homebrew | Lossless JPEG re-optimize. |
 | cjpeg | **mozjpeg 4.x** | Homebrew (keg-only) | Lossy JPEG (trellis quantization). |
 | pngquant | 3.0.3 | Homebrew | Lossy PNG (palette). |
-| cwebp / dwebp | libwebp 1.6.0 | Homebrew | WebP encode / decode. |
-| avifenc / avifdec | libavif 1.4.2 (aom 3.14.1) | Homebrew | AVIF. aom defaults to `tune=iq` for stills in this build; we encode 10-bit. |
-| cjxl / djxl | libjxl 0.11.2 | Homebrew | JPEG XL. |
+| cwebp | libwebp 1.6.0 | Homebrew | WebP encode. |
+| avifenc | libavif 1.4.2 (aom 3.14.1) | Homebrew | AVIF. aom defaults to `tune=iq` for stills in this build; we encode 10-bit. |
+| cjxl | libjxl 0.11.2 | Homebrew | JPEG XL. |
 | gifsicle | 1.96 | Homebrew | Lossless GIF (-O3). |
 | oxvg | 0.0.5 | `cargo install oxvg` | Lossless SVG minify. |
 

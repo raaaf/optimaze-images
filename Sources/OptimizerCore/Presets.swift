@@ -52,7 +52,7 @@ public extension ImageFormat {
 }
 
 /// Coarse classification of an optimize failure, so the app can show plain language without
-/// switching on internal error types itself. The score thresholds and error families are covered
+/// switching on internal error types itself. The error families are covered
 /// by a core test; the app only maps a kind to a localized string.
 public enum OptimizeFailureKind: String, Sendable {
     case unsupportedFormat, unsafeResult, encodeFailed, timedOut, unknown
