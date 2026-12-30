@@ -16,7 +16,7 @@ public struct AvifAdapter: EncoderAdapter {
     }
 
     public func canEncode(from source: ImageFormat, hasAlpha: Bool) -> Bool {
-        [.jpeg, .png, .webp, .heic, .tiff].contains(source)
+        [.jpeg, .png, .webp, .heic, .tiff, .avif, .jxl].contains(source)
     }
 
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {

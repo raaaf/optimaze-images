@@ -20,7 +20,7 @@ public struct MozjpegAdapter: EncoderAdapter {
 
     public func canEncode(from source: ImageFormat, hasAlpha: Bool) -> Bool {
         // JPEG has no alpha; never use it for images that carry real transparency.
-        !hasAlpha && [.jpeg, .png, .heic, .tiff, .webp].contains(source)
+        !hasAlpha && [.jpeg, .png, .heic, .tiff, .webp, .avif, .jxl].contains(source)
     }
 
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {

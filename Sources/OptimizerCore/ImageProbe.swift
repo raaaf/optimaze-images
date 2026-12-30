@@ -38,11 +38,13 @@ public struct ImageProbeResult: Sendable {
     public let auxiliaryData: Set<String>
     /// A JPEG with a payload behind the picture that any rewrite would lose.
     public let hasTrailingData: Bool
+    /// The container cannot show whether all of the file is there; a rewrite could destroy the rest.
+    public let isUnverifiable: Bool
 
     public init(format: ImageFormat, width: Int, height: Int, hasAlpha: Bool, hasTransparency: Bool,
                 bitDepth: Int, colorModel: ColorModel, frameCount: Int, isAnimated: Bool, imageClass: ImageClass,
                 profileName: String? = nil, hasCaptureDate: Bool = false, hasGPS: Bool = false,
-                auxiliaryData: Set<String> = [], hasTrailingData: Bool = false) {
+                auxiliaryData: Set<String> = [], hasTrailingData: Bool = false, isUnverifiable: Bool = false) {
         self.format = format
         self.width = width
         self.height = height
@@ -58,6 +60,7 @@ public struct ImageProbeResult: Sendable {
         self.hasGPS = hasGPS
         self.auxiliaryData = auxiliaryData
         self.hasTrailingData = hasTrailingData
+        self.isUnverifiable = isUnverifiable
     }
 
     /// True for inputs the lossy/metric path must not touch as-is (need conversion or lossless-only).
@@ -120,7 +123,8 @@ public struct ImageProbe: Sendable {
             hasCaptureDate: exif?[kCGImagePropertyExifDateTimeOriginal] != nil,
             hasGPS: props[kCGImagePropertyGPSDictionary] != nil,
             auxiliaryData: Self.auxiliaryData(of: source),
-            hasTrailingData: container == .trailingData
+            hasTrailingData: container == .trailingData,
+            isUnverifiable: container == .unverifiable
         )
     }
 
