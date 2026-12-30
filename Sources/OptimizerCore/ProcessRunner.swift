@@ -19,7 +19,6 @@ public struct ProcessResult: Sendable {
 public enum ProcessRunnerError: Error, Sendable {
     case launchFailed(String)
     case timedOut
-    case nonZeroExit(code: Int32, stderr: String)
 }
 
 /// Abstraction over running a CLI binary so the core is testable without real binaries.
@@ -29,18 +28,11 @@ public protocol ProcessRunner: Sendable {
     func run(_ executable: URL, arguments: [String], timeout: Duration) async throws -> ProcessResult
 }
 
-public extension ProcessRunner {
-    func run(_ executable: URL, arguments: [String]) async throws -> ProcessResult {
-        try await run(executable, arguments: arguments, timeout: .seconds(120))
-    }
-}
-
 /// Real implementation backed by `Foundation.Process`.
 ///
 /// `libraryFallbackPaths` are added to the child's `DYLD_FALLBACK_LIBRARY_PATH`, which lets
 /// engine binaries that link Homebrew dylibs resolve them by leaf name even when copied out of
-/// their original location. Proper standalone bundling (install_name_tool rewrite) is a
-/// distribution-phase task; this keeps everything working on a dev machine with Homebrew.
+/// their original location. This keeps everything working on a dev machine with Homebrew.
 public struct SystemProcessRunner: ProcessRunner {
     public let libraryFallbackPaths: [String]
 

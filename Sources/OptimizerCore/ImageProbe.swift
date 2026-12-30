@@ -68,11 +68,9 @@ public struct ImageProbeResult: Sendable {
 
 public enum ImageProbeError: Error, Sendable, CustomStringConvertible {
     case unreadable(URL)
-    case unknownFormat(URL)
     public var description: String {
         switch self {
         case .unreadable(let u): "Cannot read image: \(u.lastPathComponent)"
-        case .unknownFormat(let u): "Unknown image format: \(u.lastPathComponent)"
         }
     }
 }
@@ -181,7 +179,6 @@ public struct ImageProbe: Sendable {
 
     /// One thumbnail pixel pass that yields both the photo/graphic class (distinct-color count)
     /// and whether the alpha channel actually carries transparency.
-    /// Uses `last` (non-premultiplied) alpha so real alpha values are read, not premultiplied ones.
     private static func scan(source: CGImageSource) -> (imageClass: ImageClass, hasTransparency: Bool) {
         let options: [CFString: Any] = [
             kCGImageSourceThumbnailMaxPixelSize: 64,

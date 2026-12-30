@@ -26,14 +26,6 @@ public struct MetricService: Sendable {
     /// Both sides are decoded to 8-bit sRGB PNG before scoring. This normalizes color space (so the
     /// score is honest for non-sRGB inputs) and lets us score formats ssimulacra2_rs cannot decode
     /// directly (AVIF, JXL), since ImageIO handles those.
-    public func score(reference: URL, distorted: URL) async throws -> Double {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let refPNG = try decodeReference(reference, into: dir)
-        return try await score(referencePNG: refPNG, distorted: distorted)
-    }
-
     /// Scores an already-decoded sRGB reference PNG against `distorted` (decoded here).
     /// `scratchDir` is reused across calls (e.g. the optimizer's job temp dir) to avoid creating and
     /// deleting a directory on every binary-search iteration.

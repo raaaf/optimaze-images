@@ -76,7 +76,6 @@ struct Phase5Tests {
         let optimizer = ImageOptimizer(context: EncodeContext(runner: SystemProcessRunner(), engines: locator()))
         let outcome = try await optimizer.optimize(input: svg, destination: .overwrite)
 
-        // Original is byte-for-byte intact; the result went to a sibling copy.
         #expect(try Data(contentsOf: svg) == originalContent)
         if outcome.didImprove {
             let out = try #require(outcome.outputURL)

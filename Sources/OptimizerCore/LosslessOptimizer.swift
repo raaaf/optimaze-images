@@ -6,15 +6,9 @@ public struct OptimizationResult: Sendable {
     public let usedEncoder: EncoderID?
     /// True when a smaller file was produced and written to `output`.
     public let didImprove: Bool
-
-    public var savings: Double {
-        guard originalBytes > 0 else { return 0 }
-        return 1.0 - Double(optimizedBytes) / Double(originalBytes)
-    }
 }
 
-/// Phase 0/1 optimizer: runs a single lossless adapter and keeps the result only if it is smaller.
-/// The full encoder competition + perceptual binary search lands in Phase 2.
+/// Optimizer: runs a single lossless adapter and keeps the result only if it is smaller.
 public struct LosslessOptimizer: Sendable {
     let adapter: EncoderAdapter
     let context: EncodeContext
