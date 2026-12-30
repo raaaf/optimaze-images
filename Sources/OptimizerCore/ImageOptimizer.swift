@@ -175,6 +175,9 @@ public struct ImageOptimizer: Sendable {
             }
         }
 
+        // The per-adapter catches above also swallow a cancellation; nothing may be written after one.
+        try Task.checkCancellation()
+
         guard let winner = found.min(by: { $0.bytes < $1.bytes }) else {
             return OptimizeOutcome(
                 outputURL: nil,
@@ -209,6 +212,7 @@ public struct ImageOptimizer: Sendable {
         let tmp = tmpDir.appendingPathComponent("out.svg")
 
         try await SvgAdapter().encode(input: input, quality: nil, output: tmp, context: ctx)
+        try Task.checkCancellation()
         let optimizedBytes = try fileSize(tmp)
         // Require both an opening and a closing svg tag, so a truncated/garbled output is rejected.
         let content = (try? String(contentsOf: tmp, encoding: .utf8)) ?? ""
@@ -312,8 +316,8 @@ public struct ImageOptimizer: Sendable {
         let allowLossy = settings.targetScore != nil && !p.needsSpecialHandling
         let cross = (allowLossy && settings.mode == .maximal) ? crossFormatCandidates(for: p, policy: .boundedAugment) : []
 
-        // Every candidate would drop the appended payload, so there is none.
-        if p.hasTrailingData { return ([], []) }
+        // Every candidate would drop the appended payload, or could replace a file that is cut off.
+        if p.hasTrailingData || p.isUnverifiable { return ([], []) }
 
         switch p.format {
         case .jpeg:

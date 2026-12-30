@@ -56,6 +56,7 @@ bundle_dylibs() {
     done
     if [[ -n "$found" ]]; then
       log "bundle dylib $base"
+      rm -f "$LIB_DIR/$base"   # Homebrew dylibs are read-only, so cp cannot overwrite a copy
       cp -L "$found" "$LIB_DIR/$base"   # -L dereferences the symlink to the real file
     else
       log "WARN: dylib $base for $(basename "$binary") not found; runtime may fail"

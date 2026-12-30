@@ -50,7 +50,7 @@ docs/plans/       Design plan
 ```
 
 The core has no UI dependency and is fully unit-testable without the real binaries (via a fake
-`ProcessRunner`); integration tests drive the real engines and self-skip if they are missing.
+`ProcessRunner`); integration tests drive the real engines and fail if they are missing.
 
 ## Build
 

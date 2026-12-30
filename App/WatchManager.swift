@@ -29,7 +29,7 @@ final class WatchManager {
     private var seen: Set<String> = []                  // file keys already handled (incl. our outputs)
     private var pendingPaths: [String: Set<String>] = [:]
     private var debounceTasks: [String: Task<Void, Never>] = [:]
-    private let optimizer = AppEngines.makeOptimizer()
+    private let optimizer: any ImageOptimizing
     private let defaults: UserDefaults
     private let makeMonitor: (URL, @escaping @Sendable ([String]) -> Void) -> any FolderMonitoring
 
@@ -42,7 +42,9 @@ final class WatchManager {
     /// suite and a no-op monitor factory to exercise add/remove/persist/enable without FSEvents.
     init(defaults: UserDefaults = .standard,
          makeMonitor: @escaping (URL, @escaping @Sendable ([String]) -> Void) -> any FolderMonitoring
-            = { FolderMonitor(url: $0, onPaths: $1) }) {
+            = { FolderMonitor(url: $0, onPaths: $1) },
+         optimizer: any ImageOptimizing = AppEngines.makeOptimizer()) {
+        self.optimizer = optimizer
         self.defaults = defaults
         self.makeMonitor = makeMonitor
         enabled = defaults.bool(forKey: Keys.enabled)
@@ -151,8 +153,10 @@ final class WatchManager {
         let settings = currentOptimizeSettings()
         do {
             let outcome = try await optimizer.optimize(input: url, destination: .overwrite, settings: settings)
-            // Record the post-optimize key too, so our own in-place write does not re-trigger processing.
+            // Record the post-optimize keys too, so our own write does not re-trigger processing:
+            // the input, and the output, which has a new name after a format change.
             seen.insert(fileKey(url))
+            if let output = outcome.outputURL { seen.insert(fileKey(output)) }
             if outcome.didImprove {
                 let saved = Int((outcome.savings * 100).rounded())
                 NotificationManager.notify(title: "Automatisch verkleinert",

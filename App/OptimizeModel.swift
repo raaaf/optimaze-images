@@ -136,7 +136,12 @@ final class OptimizeModel {
             let outcome = try await optimizer.optimize(input: url, destination: destination, settings: settings)
             apply(.success(outcome), at: index)
         } catch {
-            apply(.failure(error), at: index)
+            if Task.isCancelled {
+                jobs[index].status = .cancelled
+                jobs[index].detail = "abgebrochen"
+            } else {
+                apply(.failure(error), at: index)
+            }
         }
         finishOne()
     }

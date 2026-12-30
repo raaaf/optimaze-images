@@ -2,13 +2,15 @@ import Foundation
 
 /// ImageIO decodes many cut-off files without complaint (blank or partial picture), so the
 /// container itself has to say whether all of it is there. Formats are told apart by magic bytes.
-/// Not covered: a bare JPEG XL codestream (no container), BigTIFF.
+/// Not covered: BigTIFF.
 enum ContainerCheck {
     enum Verdict: Equatable {
         case complete
         case truncated
         /// A JPEG followed by more than zero padding (motion photo video, appended images).
         case trailingData
+        /// Nothing says how long the file should be (bare JPEG XL codestream), so it is not rewritten.
+        case unverifiable
     }
 
     static func inspect(_ url: URL) throws -> Verdict {
@@ -20,6 +22,7 @@ enum ContainerCheck {
             b.count >= offset + text.utf8.count && text.utf8.enumerated().allSatisfy { b[offset + $0.offset] == $0.element }
         }
         if b.count > 2, b[0] == 0xFF, b[1] == 0xD8 { return jpeg(b) }
+        if b.count >= 2, b[0] == 0xFF, b[1] == 0x0A { return .unverifiable }   // bare JPEG XL
         if b.count > 8, b[0] == 0x89, starts("PNG", at: 1) { return png(b) }
         if starts("ftyp", at: 4) || starts("JXL ", at: 4) { return boxes(b) }
         if starts("RIFF"), starts("WEBP", at: 8) { return number(b, 4, 4, little: true) <= b.count - 8 ? .complete : .truncated }
@@ -70,23 +73,35 @@ enum ContainerCheck {
         return .truncated
     }
 
-    /// ISO base media (HEIC, AVIF, JXL container): every top-level box must fit into the file.
+    /// ISO base media (HEIC, AVIF, JXL container): every top-level box must fit into the file, and
+    /// the picture data must be among them (a cut between two boxes leaves only whole ones).
     private static func boxes(_ b: UnsafeRawBufferPointer) -> Verdict {
         var i = 0
+        var hasData = false   // `mdat`, `jxlc`, or the `jxlp` part flagged as the last one
         while i < b.count {
-            guard b.count - i >= 8 else { return b[i...].allSatisfy { $0 == 0 } ? .complete : .truncated }
+            guard b.count - i >= 8 else {
+                guard b[i...].allSatisfy({ $0 == 0 }) else { return .truncated }
+                break
+            }
             var size = number(b, i, 4)
             var header = 8
-            if size == 0 { return .complete }   // runs to the end of the file
+            let type = number(b, i + 4, 4)
+            // Size 0 runs to the end of the file; for a JPEG XL codestream that leaves no length to check.
+            if size == 0 { return type == 0x6A78_6C63 || type == 0x6A78_6C70 ? .unverifiable : .complete }
             if size == 1 {
                 guard b.count - i >= 16 else { return .truncated }
                 size = number(b, i + 8, 8)
                 header = 16
             }
             guard size >= header, size <= b.count - i else { return .truncated }
+            switch type {
+            case 0x6D64_6174, 0x6A78_6C63: hasData = true   // mdat, jxlc
+            case 0x6A78_6C70 where size > header: hasData = hasData || b[i + header] & 0x80 != 0   // jxlp
+            default: break
+            }
             i += size
         }
-        return .complete
+        return hasData ? .complete : .truncated
     }
 
     private static func gif(_ b: UnsafeRawBufferPointer) -> Verdict {
