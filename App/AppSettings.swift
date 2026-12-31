@@ -1,13 +1,8 @@
 import Foundation
 import OptimizerCore
 
-/// Beginner-friendly quality presets. No metric jargon in the UI.
-enum QualityPreset: String, CaseIterable, Identifiable {
-    case highest    // lossless where possible
-    case recommended
-    case smallest
-
-    var id: String { rawValue }
+/// Beginner-friendly display text. No metric jargon in the UI. The raw values are what is stored.
+extension QualityLevel {
     var title: String {
         switch self {
         case .highest: "Höchste Qualität"
@@ -22,13 +17,9 @@ enum QualityPreset: String, CaseIterable, Identifiable {
         case .smallest: "Kleinstmögliche Datei. Unterschiede sind höchstens minimal sichtbar."
         }
     }
-    /// Core quality level driving the actual score target (rawValues match 1:1).
-    var level: QualityLevel { QualityLevel(rawValue: rawValue) ?? .recommended }
 }
 
-enum OutputMode: String, CaseIterable, Identifiable {
-    case overwrite, suffix, folder
-    var id: String { rawValue }
+extension OutputModeKind {
     var title: String {
         switch self {
         case .overwrite: "Originale ersetzen"
@@ -43,8 +34,6 @@ enum OutputMode: String, CaseIterable, Identifiable {
         case .folder: "Alle optimierten Bilder landen in einem festen Ordner."
         }
     }
-    /// Core output-mode kind driving destination resolution (rawValues match 1:1).
-    var kind: OutputModeKind { OutputModeKind(rawValue: rawValue) ?? .overwrite }
 }
 
 enum SettingsKey {
@@ -59,9 +48,9 @@ enum SettingsKey {
 @MainActor
 func currentOutputDestination() -> OutputDestination {
     let defaults = UserDefaults.standard
-    let mode = OutputMode(rawValue: defaults.string(forKey: SettingsKey.outputMode) ?? "") ?? .overwrite
+    let mode = OutputModeKind(rawValue: defaults.string(forKey: SettingsKey.outputMode) ?? "") ?? .overwrite
     return .resolve(
-        mode: mode.kind,
+        mode: mode,
         suffix: defaults.string(forKey: SettingsKey.suffix) ?? "min",
         folderPath: defaults.string(forKey: SettingsKey.outputFolder) ?? ""
     )
@@ -70,8 +59,8 @@ func currentOutputDestination() -> OutputDestination {
 @MainActor
 func currentOptimizeSettings() -> OptimizeSettings {
     let defaults = UserDefaults.standard
-    let preset = QualityPreset(rawValue: defaults.string(forKey: SettingsKey.qualityPreset) ?? "") ?? .recommended
+    let preset = QualityLevel(rawValue: defaults.string(forKey: SettingsKey.qualityPreset) ?? "") ?? .recommended
     let strip = defaults.bool(forKey: SettingsKey.stripMetadata)
     let mode: OptimizeMode = defaults.bool(forKey: SettingsKey.modernFormats) ? .maximal : .safe
-    return .preset(preset.level, mode: mode, stripMetadata: strip)
+    return .preset(preset, mode: mode, stripMetadata: strip)
 }

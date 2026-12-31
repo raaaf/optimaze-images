@@ -11,11 +11,9 @@ public struct MozjpegAdapter: EncoderAdapter {
     public let outputFormat: ImageFormat = .jpeg
     public let qualityRange: ClosedRange<Int>? = 5...95
     public let keepFullChroma: Bool
-    let decoder: ImageDecoder
 
-    public init(keepFullChroma: Bool = false, decoder: ImageDecoder = ImageDecoder()) {
+    public init(keepFullChroma: Bool = false) {
         self.keepFullChroma = keepFullChroma
-        self.decoder = decoder
     }
 
     public func canEncode(from source: ImageFormat, hasAlpha: Bool) -> Bool {
@@ -25,17 +23,12 @@ public struct MozjpegAdapter: EncoderAdapter {
 
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard let quality else { throw EncoderError.unsupportedQuality }
-        let binary = try context.engines.require("cjpeg")
-
         // cjpeg reads the upright PNG and takes over its ICC profile, but no other metadata.
-        let result = try await context.withSourcePNG(for: input, beside: output, decoder: decoder) { png in
+        try await encodeFromPNG("cjpeg", input: input, output: output, context: context) { png in
             var args = ["-quality", "\(quality)", "-optimize", "-progressive"]
             if keepFullChroma { args += ["-sample", "1x1"] }
             args += ["-outfile", output.path, png.path]
-            return try await context.runner.run(binary, arguments: args, timeout: context.timeout)
-        }
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
+            return args
         }
         if !context.stripMetadata,
            let source = CGImageSourceCreateWithURL(input as CFURL, nil),

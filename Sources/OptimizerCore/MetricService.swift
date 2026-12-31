@@ -5,14 +5,13 @@ import Foundation
 /// ~70 = acceptable.
 public struct MetricService: Sendable {
     let context: EncodeContext
-    let decoder: ImageDecoder
+    let decoder = ImageDecoder()
 
     /// SSIMULACRA2 never exceeds 100; a small margin tolerates rounding in CLI output.
     private static let scoreUpperBound = 100.5
 
-    public init(context: EncodeContext, decoder: ImageDecoder = ImageDecoder()) {
+    public init(context: EncodeContext) {
         self.context = context
-        self.decoder = decoder
     }
 
     /// Decodes `reference` to an 8-bit sRGB PNG for reuse across many score calls (the reference is

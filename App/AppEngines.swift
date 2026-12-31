@@ -25,6 +25,4 @@ enum AppEngines {
         let log: JobLogging = logURL.map { FileJobLog(url: $0) } ?? NullJobLog()
         return ImageOptimizer(context: context, log: log)
     }
-
-    static func isSupported(_ url: URL) -> Bool { ImageFormat.isSupportedInput(url) }
 }

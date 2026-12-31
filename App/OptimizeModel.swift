@@ -79,7 +79,7 @@ final class OptimizeModel {
         var images: [URL] = []
         var unsupported: [URL] = []
         for url in urls {
-            if AppEngines.isSupported(url) {
+            if ImageFormat.isSupportedInput(url) {
                 images.append(url)
             } else {
                 unsupported.append(url)
@@ -181,7 +181,6 @@ final class OptimizeModel {
     /// only the localized lookup.
     private static func friendlyError(_ error: Error) -> String {
         switch classifyOptimizeFailure(error) {
-        case .unsupportedFormat: "Format wird nicht unterstützt"
         case .unsafeResult: "Ergebnis nicht sicher (übersprungen)"
         case .encodeFailed: "Konnte nicht verkleinert werden"
         case .timedOut: "Zeitüberschreitung"

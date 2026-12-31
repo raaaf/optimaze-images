@@ -19,9 +19,6 @@ public struct GifsicleAdapter: EncoderAdapter {
         var args = ["-O3"]
         if context.stripMetadata { args += ["--no-comments", "--no-names", "--no-extensions"] }
         args += ["--output", output.path, input.path]
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
-        }
+        try await context.runner.run(binary, arguments: args, timeout: context.timeout).checkExit(of: id)
     }
 }

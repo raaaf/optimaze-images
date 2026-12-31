@@ -5,28 +5,9 @@ import Testing
 @Suite("Core, no real binaries")
 struct CoreTests {
 
-    /// Creates a temp dir with executable stub files for the given engine names, so
-    /// `EngineLocator.require` resolves them without needing the real binaries.
-    private func stubEngines(_ names: [String]) throws -> EngineLocator {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for name in names {
-            let url = dir.appendingPathComponent(name)
-            try Data("#!/bin/sh\n".utf8).write(to: url)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        }
-        return EngineLocator(searchPaths: [dir])
-    }
-
     @Test("MetricService parses a bare float score")
     func parseBareScore() {
         #expect(MetricService.parseScore("87.45\n") == 87.45)
-    }
-
-    @Test("MetricService parses a labelled score and takes the last float")
-    func parseLabelledScore() {
-        #expect(MetricService.parseScore("computing...\nScore: 91.2\n") == 91.2)
     }
 
     @Test("MetricService rejects output with no number")

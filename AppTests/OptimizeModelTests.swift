@@ -58,12 +58,12 @@ struct OptimizeModelTests {
 
     @Test("[app-job-status] an optimize error is shown in plain language")
     func failure() async {
-        let m = makeModel(FakeOptimizer(error: OptimizerError.unsupportedFormat(.tiff)))
+        let m = makeModel(FakeOptimizer(error: EncoderError.unsupportedQuality))
         m.add([URL(fileURLWithPath: "/x/a.jpg")])
         #expect(m.isRunning)
         await waitUntilIdle(m)
         #expect(m.jobs.first?.status == .failed)
-        #expect(m.jobs.first?.detail == "Format wird nicht unterstützt")
+        #expect(m.jobs.first?.detail == "Konnte nicht verkleinert werden")
     }
 
     @Test("[app-batch-summary] the savings summary appears only when something improved")

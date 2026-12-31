@@ -26,10 +26,7 @@ public struct JpegtranAdapter: EncoderAdapter {
             "-outfile", output.path,
             input.path,
         ]
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
-        }
+        try await context.runner.run(binary, arguments: args, timeout: context.timeout).checkExit(of: id)
         if context.stripMetadata { try ImageMetadata.restoreOrientation(of: input, in: output) }
     }
 }
