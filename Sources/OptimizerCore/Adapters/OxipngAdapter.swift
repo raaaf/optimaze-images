@@ -24,9 +24,6 @@ public struct OxipngAdapter: EncoderAdapter {
         // "safe" strips metadata that does not affect rendering, keeping ICC/gamma.
         if context.stripMetadata { args += ["--strip", "safe"] }
         args += ["--out", output.path, input.path]
-        let result = try await context.runner.run(binary, arguments: args, timeout: context.timeout)
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
-        }
+        try await context.runner.run(binary, arguments: args, timeout: context.timeout).checkExit(of: id)
     }
 }

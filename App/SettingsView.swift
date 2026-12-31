@@ -1,15 +1,16 @@
 import SwiftUI
+import OptimizerCore
 
 struct SettingsView: View {
-    @AppStorage(SettingsKey.qualityPreset) private var qualityPreset = QualityPreset.recommended.rawValue
-    @AppStorage(SettingsKey.outputMode) private var outputMode = OutputMode.overwrite.rawValue
+    @AppStorage(SettingsKey.qualityPreset) private var qualityPreset = QualityLevel.recommended.rawValue
+    @AppStorage(SettingsKey.outputMode) private var outputMode = OutputModeKind.overwrite.rawValue
     @AppStorage(SettingsKey.outputFolder) private var folderPath = ""
     @AppStorage(SettingsKey.modernFormats) private var modernFormats = false
     @AppStorage(SettingsKey.stripMetadata) private var stripMetadata = false
     @State private var watch = WatchManager.shared
 
-    private var preset: QualityPreset { QualityPreset(rawValue: qualityPreset) ?? .recommended }
-    private var mode: OutputMode { OutputMode(rawValue: outputMode) ?? .overwrite }
+    private var preset: QualityLevel { QualityLevel(rawValue: qualityPreset) ?? .recommended }
+    private var mode: OutputModeKind { OutputModeKind(rawValue: outputMode) ?? .overwrite }
 
     var body: some View {
         ScrollView {
@@ -19,7 +20,7 @@ struct SettingsView: View {
                     icon: "dial.medium"
                 ) {
                     Picker("Wie stark verkleinern?", selection: $qualityPreset) {
-                        ForEach(QualityPreset.allCases) { p in Text(p.title).tag(p.rawValue) }
+                        ForEach(QualityLevel.allCases, id: \.self) { p in Text(p.title).tag(p.rawValue) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -33,7 +34,7 @@ struct SettingsView: View {
                     icon: "tray.and.arrow.down"
                 ) {
                     Picker("Was soll passieren?", selection: $outputMode) {
-                        ForEach(OutputMode.allCases) { m in Text(m.title).tag(m.rawValue) }
+                        ForEach(OutputModeKind.allCases, id: \.self) { m in Text(m.title).tag(m.rawValue) }
                     }
                     .pickerStyle(.radioGroup)
                     .labelsHidden()
@@ -47,7 +48,7 @@ struct SettingsView: View {
                                 .lineLimit(1).truncationMode(.middle)
                                 .foregroundStyle(folderPath.isEmpty ? .secondary : .primary)
                             Spacer()
-                            Button("Ordner wählen…") { chooseFolder() }
+                            Button("Ordner wählen…") { if let url = pickFolder() { folderPath = url.path } }
                         }
                         .padding(.top, 2)
                         if folderPath.isEmpty {
@@ -105,20 +106,12 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    Button("Ordner hinzufügen…") { addWatchFolder() }
+                    Button("Ordner hinzufügen…") { if let url = pickFolder() { watch.addFolder(url) } }
                 }
             }
             .padding(24)
         }
         .frame(width: 460, height: 640)
-    }
-
-    private func addWatchFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { watch.addFolder(url) }
     }
 
     @ViewBuilder
@@ -130,11 +123,11 @@ struct SettingsView: View {
         }
     }
 
-    private func chooseFolder() {
+    private func pickFolder() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { folderPath = url.path }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }

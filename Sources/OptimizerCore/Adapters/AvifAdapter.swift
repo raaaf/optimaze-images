@@ -8,11 +8,9 @@ public struct AvifAdapter: EncoderAdapter {
     public let outputFormat: ImageFormat = .avif
     public let qualityRange: ClosedRange<Int>? = 30...100
     public let keepFullChroma: Bool
-    let decoder: ImageDecoder
 
-    public init(keepFullChroma: Bool = false, decoder: ImageDecoder = ImageDecoder()) {
+    public init(keepFullChroma: Bool = false) {
         self.keepFullChroma = keepFullChroma
-        self.decoder = decoder
     }
 
     public func canEncode(from source: ImageFormat, hasAlpha: Bool) -> Bool {
@@ -21,8 +19,7 @@ public struct AvifAdapter: EncoderAdapter {
 
     public func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws {
         guard let quality else { throw EncoderError.unsupportedQuality }
-        let binary = try context.engines.require("avifenc")
-        let result = try await context.withSourcePNG(for: input, beside: output, decoder: decoder) { png in
+        try await encodeFromPNG("avifenc", input: input, output: output, context: context) { png in
             var args = [
                 "-q", "\(quality)",
                 "-s", "6",
@@ -32,10 +29,7 @@ public struct AvifAdapter: EncoderAdapter {
                 png.path, output.path,
             ]
             if context.stripMetadata { args = ["--ignore-exif", "--ignore-xmp"] + args }
-            return try await context.runner.run(binary, arguments: args, timeout: context.timeout)
-        }
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
+            return args
         }
     }
 }

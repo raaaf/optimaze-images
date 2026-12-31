@@ -55,12 +55,11 @@ public extension ImageFormat {
 /// switching on internal error types itself. The error families are covered
 /// by a core test; the app only maps a kind to a localized string.
 public enum OptimizeFailureKind: String, Sendable {
-    case unsupportedFormat, unsafeResult, encodeFailed, timedOut, unknown
+    case unsafeResult, encodeFailed, timedOut, unknown
 }
 
 /// Classifies an error thrown by `ImageOptimizer.optimize` into a user-facing kind.
 public func classifyOptimizeFailure(_ error: Error) -> OptimizeFailureKind {
-    if case OptimizerError.unsupportedFormat = error { return .unsupportedFormat }
     if error is ValidationError { return .unsafeResult }
     if error is EncoderError { return .encodeFailed }
     if case ProcessRunnerError.timedOut = error { return .timedOut }

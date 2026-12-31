@@ -61,6 +61,27 @@ public protocol EncoderAdapter: Sendable {
     func encode(input: URL, quality: Int?, output: URL, context: EncodeContext) async throws
 }
 
+extension EncoderAdapter {
+    /// Runs `engine` on the upright encoder input PNG for `input`.
+    func encodeFromPNG(_ engine: String, input: URL, output: URL, context: EncodeContext,
+                       arguments: (URL) -> [String]) async throws {
+        let binary = try context.engines.require(engine)
+        let result = try await context.withSourcePNG(for: input, beside: output, decoder: ImageDecoder()) { png in
+            try await context.runner.run(binary, arguments: arguments(png), timeout: context.timeout)
+        }
+        try result.checkExit(of: id)
+    }
+}
+
+extension ProcessResult {
+    /// A non-zero exit of an encoder is `engineFailed`.
+    func checkExit(of id: EncoderID) throws {
+        guard exitCode == 0 else {
+            throw EncoderError.engineFailed(id, code: exitCode, stderr: stderrString)
+        }
+    }
+}
+
 public enum EncoderError: Error, Sendable, CustomStringConvertible {
     case unsupportedQuality
     case engineFailed(EncoderID, code: Int32, stderr: String)

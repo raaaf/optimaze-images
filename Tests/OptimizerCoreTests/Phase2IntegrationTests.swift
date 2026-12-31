@@ -8,44 +8,6 @@ import Testing
 @Suite("Phase 2 integration: perceptual binary search")
 struct Phase2IntegrationTests {
 
-    private var enginesBin: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Engines/bin", isDirectory: true)
-    }
-    private func locator() -> EngineLocator { EngineLocator(searchPaths: [enginesBin]) }
-    private func has(_ names: String...) -> Bool {
-        let loc = locator(); return names.allSatisfy { loc.url(for: $0) != nil }
-    }
-    private func tempDir() throws -> URL {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }
-
-    private func makePhotoJPEG(at url: URL, quality: Double = 0.97, size: Int = 320) throws {
-        let bpr = size * 4
-        var px = [UInt8](repeating: 0, count: bpr * size)
-        for y in 0..<size {
-            for x in 0..<size {
-                let fx = Double(x) / Double(size), fy = Double(y) / Double(size)
-                let o = y * bpr + x * 4
-                px[o] = UInt8(255 * (0.5 + 0.5 * sin(fx * 25)))
-                px[o + 1] = UInt8(255 * (0.5 + 0.5 * sin((fx + fy) * 18)))
-                px[o + 2] = UInt8(255 * fy)
-                px[o + 3] = 255
-            }
-        }
-        let cs = CGColorSpaceCreateDeviceRGB()
-        let ctx = CGContext(data: &px, width: size, height: size, bitsPerComponent: 8,
-                            bytesPerRow: bpr, space: cs,
-                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-        CGImageDestinationAddImage(dest, ctx.makeImage()!,
-            [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        #expect(CGImageDestinationFinalize(dest))
-    }
-
     @Test("JPEG lossy search hits the target score and shrinks the file")
     func jpegPerceptual() async throws {
         try #require(has("cjpeg", "jpegtran", "ssimulacra2_rs"), "run scripts/fetch-binaries.sh")
@@ -64,9 +26,8 @@ struct Phase2IntegrationTests {
 
         #expect(outcome.didImprove)
         #expect(outcome.optimizedBytes < originalBytes)
-        if let score = outcome.score {
-            #expect(score >= 88.0)  // met target within tolerance
-        }
+        let score = try #require(outcome.score)
+        #expect(score >= 88.0)  // met target within tolerance
         // Original untouched (suffix destination).
         #expect(FileManager.default.fileExists(atPath: jpg.path))
     }

@@ -8,34 +8,10 @@ import Testing
 @Suite("Phase 5: SVG + decode-only formats")
 struct Phase5Tests {
 
-    private var enginesBin: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Engines/bin", isDirectory: true)
-    }
-    private func locator() -> EngineLocator { EngineLocator(searchPaths: [enginesBin]) }
-    private func has(_ names: String...) -> Bool {
-        let loc = locator(); return names.allSatisfy { loc.url(for: $0) != nil }
-    }
-    private func tempDir() throws -> URL {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d
-    }
-    private func stub(_ names: [String]) throws -> EngineLocator {
-        let dir = try tempDir()
-        for n in names {
-            let u = dir.appendingPathComponent(n)
-            try Data("#!/bin/sh\n".utf8).write(to: u)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path)
-        }
-        return EngineLocator(searchPaths: [dir])
-    }
-
     @Test("SvgAdapter calls oxvg optimise with input and output")
     func svgAdapterArgs() async throws {
         let fake = FakeProcessRunner()
-        let ctx = EncodeContext(runner: fake, engines: try stub(["oxvg"]))
+        let ctx = EncodeContext(runner: fake, engines: try stubEngines(["oxvg"]))
         try await SvgAdapter().encode(input: URL(fileURLWithPath: "/tmp/a.svg"), quality: nil,
                                       output: URL(fileURLWithPath: "/tmp/b.svg"), context: ctx)
         let inv = try #require(fake.lastInvocation)

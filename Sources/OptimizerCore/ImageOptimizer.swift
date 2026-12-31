@@ -54,37 +54,22 @@ public struct OptimizeOutcome: Sendable {
     }
 }
 
-public enum OptimizerError: Error, Sendable, CustomStringConvertible {
-    case unsupportedFormat(ImageFormat)
-    public var description: String {
-        switch self {
-        case .unsupportedFormat(let f): "No encoder available for \(f.rawValue)."
-        }
-    }
-}
-
 /// The core: probe -> build per-format candidates (lossless + lossy) -> for each lossy encoder run
 /// a perceptual binary search to the smallest quality that still meets the target score -> pick the
 /// smallest valid file -> never-worsen check -> validate -> write safely.
 public struct ImageOptimizer: Sendable {
     let context: EncodeContext
-    let probe: ImageProbe
-    let validator: Validator
-    let writer: OutputWriter
+    let probe = ImageProbe()
+    let validator = Validator()
+    let writer = OutputWriter()
     let metric: MetricService
     let log: JobLogging
 
     public init(
         context: EncodeContext,
-        probe: ImageProbe = ImageProbe(),
-        validator: Validator = Validator(),
-        writer: OutputWriter = OutputWriter(),
         log: JobLogging = NullJobLog()
     ) {
         self.context = context
-        self.probe = probe
-        self.validator = validator
-        self.writer = writer
         self.metric = MetricService(context: context)
         self.log = log
     }

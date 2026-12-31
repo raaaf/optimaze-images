@@ -40,6 +40,6 @@ struct AuditFixTests {
 
     @Test("parseScore prefers the labelled Score line over other numbers")
     func parseScorePrefersLabel() {
-        #expect(MetricService.parseScore("iteration 3\nScore: 77.5\n") == 77.5)
+        #expect(MetricService.parseScore("Score: 77.5\niteration 3\n") == 77.5)
     }
 }

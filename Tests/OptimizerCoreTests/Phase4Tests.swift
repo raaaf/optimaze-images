@@ -5,17 +5,6 @@ import Testing
 @Suite("Phase 4: gif, metadata stripping")
 struct Phase4Tests {
 
-    private func stubEngines(_ names: [String]) throws -> EngineLocator {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for name in names {
-            let url = dir.appendingPathComponent(name)
-            try Data("#!/bin/sh\n".utf8).write(to: url)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        }
-        return EngineLocator(searchPaths: [dir])
-    }
-
     @Test("gifsicle adapter uses -O3 and only accepts GIF")
     func gifsicleArgs() async throws {
         let fake = FakeProcessRunner()

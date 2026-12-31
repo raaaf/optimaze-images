@@ -9,24 +9,6 @@ import Testing
 @Suite("Integration, real binaries")
 struct IntegrationTests {
 
-    /// Engines/bin resolved relative to this source file: Tests/OptimizerCoreTests/ -> repo root.
-    private var enginesBin: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()   // OptimizerCoreTests
-            .deletingLastPathComponent()   // Tests
-            .deletingLastPathComponent()   // repo root
-            .appendingPathComponent("Engines/bin", isDirectory: true)
-    }
-
-    private func locator() -> EngineLocator {
-        EngineLocator(searchPaths: [enginesBin])
-    }
-
-    private func hasBinaries(_ names: String...) -> Bool {
-        let loc = locator()
-        return names.allSatisfy { loc.url(for: $0) != nil }
-    }
-
     /// Writes a structured 256x256 JPEG via ImageIO (baseline, non-optimized) so jpegtran can
     /// still improve it. `quality` is 0...100.
     private func makeTestJPEG(quality: Int, at output: URL) throws {
@@ -58,7 +40,7 @@ struct IntegrationTests {
 
     @Test("jpegtran shrinks a JPEG losslessly and ssimulacra2 scores it ~100")
     func jpegtranLossless() async throws {
-        try #require(hasBinaries("cjpeg", "jpegtran", "ssimulacra2_rs"),
+        try #require(has("cjpeg", "jpegtran", "ssimulacra2_rs"),
                      "binaries missing; run scripts/fetch-binaries.sh")
 
         let tmp = FileManager.default.temporaryDirectory
@@ -85,7 +67,7 @@ struct IntegrationTests {
 
     @Test("ssimulacra2 score drops for a more aggressively compressed JPEG")
     func metricRespondsToQuality() async throws {
-        try #require(hasBinaries("cjpeg", "ssimulacra2_rs"),
+        try #require(has("cjpeg", "ssimulacra2_rs"),
                      "binaries missing; run scripts/fetch-binaries.sh")
 
         let tmp = FileManager.default.temporaryDirectory

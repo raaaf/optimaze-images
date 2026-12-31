@@ -28,8 +28,6 @@ public struct PngquantAdapter: EncoderAdapter {
             : try await context.withSourcePNG(for: input, beside: output, decoder: ImageDecoder(), run)
         // pngquant exit 0 = ok. 99 = quality too low to save: a benign "no result", not a failure.
         if result.exitCode == 99 { throw EncoderError.qualityTooLow(id) }
-        guard result.exitCode == 0 else {
-            throw EncoderError.engineFailed(id, code: result.exitCode, stderr: result.stderrString)
-        }
+        try result.checkExit(of: id)
     }
 }

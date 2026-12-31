@@ -5,23 +5,6 @@ import Testing
 @Suite("Phase 1: probe, output, optimizer")
 struct Phase1Tests {
 
-    private func tempDir() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
-    private func stubEngines(_ names: [String]) throws -> EngineLocator {
-        let dir = try tempDir()
-        for name in names {
-            let url = dir.appendingPathComponent(name)
-            try Data("#!/bin/sh\n".utf8).write(to: url)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        }
-        return EngineLocator(searchPaths: [dir])
-    }
-
     @Test("oxipng adapter builds expected lossless args and only accepts PNG")
     func oxipngAdapter() async throws {
         let fake = FakeProcessRunner()
